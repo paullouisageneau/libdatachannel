@@ -63,26 +63,107 @@ size_t RtpHeader::getSize() const {
 	       reinterpret_cast<const char *>(this);
 }
 
-size_t RtpHeader::getExtensionHeaderSize() const {
-	auto header = getExtensionHeader();
+size_t RtpHeader::getSize(size_t totalSize) const {
+	size_t headerSize = getSize();
+	if (headerSize > totalSize) {
+		throw std::out_of_range("RTP header truncated");
+	}
+	return headerSize;
+}
+
+const RtpExtensionHeader *RtpHeader::getExtensionHeader(size_t totalSize) const {
+	if (!extension()) return nullptr;
+
+	// Check bounds using the actual header size
+	size_t headerSize = getSize(totalSize);
+	if (headerSize + sizeof(RtpExtensionHeader) > totalSize) {
+		throw std::out_of_range("RTP extension header truncated");
+	}
+
+	return reinterpret_cast<const RtpExtensionHeader *>(reinterpret_cast<const char *>(this) +
+	                                                    headerSize);
+}
+
+RtpExtensionHeader *RtpHeader::getExtensionHeader(size_t totalSize) {
+	if (!extension()) return nullptr;
+
+	// Check bounds using the actual header size
+	size_t headerSize = getSize(totalSize);
+	if (headerSize + sizeof(RtpExtensionHeader) > totalSize) {
+		throw std::out_of_range("RTP extension header truncated");
+	}
+
+	return reinterpret_cast<RtpExtensionHeader *>(reinterpret_cast<char *>(this) + headerSize);
+}
+
+size_t RtpHeader::getExtensionHeaderSize(size_t totalSize) const {
+	auto header = getExtensionHeader(totalSize);
 	return header ? header->getSize() + sizeof(RtpExtensionHeader) : 0;
 }
 
+const char *RtpHeader::getBody(size_t totalSize) const {
+	if (totalSize < getSize()) {
+		throw std::out_of_range("Total size is smaller than packet header");
+	}
+
+	size_t extensionHeaderSize = getExtensionHeaderSize(totalSize);
+	return reinterpret_cast<const char *>(&_ssrc + 1 + csrcCount()) + extensionHeaderSize;
+}
+
+char *RtpHeader::getBody(size_t totalSize) {
+	if (totalSize < getSize()) {
+		throw std::out_of_range("Total size is smaller than packet header");
+	}
+
+	size_t extensionHeaderSize = getExtensionHeaderSize(totalSize);
+	return reinterpret_cast<char *>(&_ssrc + 1 + csrcCount()) + extensionHeaderSize;
+}
+
+size_t RtpHeader::getBodySize(size_t totalSize) const {
+	size_t headerSize = getSize(totalSize);
+	size_t extensionHeaderSize = getExtensionHeaderSize(totalSize);
+	if (headerSize + extensionHeaderSize > totalSize) {
+		throw std::out_of_range("RTP packet is too small");
+	}
+
+	return totalSize - headerSize - extensionHeaderSize;
+}
+
+// Deprecated
+size_t RtpHeader::getExtensionHeaderSize() const {
+	auto header = extension()
+	                  ? reinterpret_cast<const RtpExtensionHeader *>(&_ssrc + 1 + csrcCount())
+	                  : nullptr;
+	return header ? header->getSize() + sizeof(RtpExtensionHeader) : 0;
+}
+
+// Deprecated
 const RtpExtensionHeader *RtpHeader::getExtensionHeader() const {
 	return extension() ? reinterpret_cast<const RtpExtensionHeader *>(&_ssrc + 1 + csrcCount())
 	                   : nullptr;
 }
 
+// Deprecated
 RtpExtensionHeader *RtpHeader::getExtensionHeader() {
-	return extension() ? reinterpret_cast<RtpExtensionHeader *>(&_ssrc + 1 + csrcCount()) : nullptr;
+	return extension() ? reinterpret_cast<RtpExtensionHeader *>(&_ssrc + 1 + csrcCount())
+	                   : nullptr;
 }
 
+// Deprecated
 const char *RtpHeader::getBody() const {
-	return reinterpret_cast<const char *>(&_ssrc + 1 + csrcCount()) + getExtensionHeaderSize();
+	auto header = extension()
+	                  ? reinterpret_cast<const RtpExtensionHeader *>(&_ssrc + 1 + csrcCount())
+	                  : nullptr;
+	return reinterpret_cast<const char *>(&_ssrc + 1 + csrcCount()) +
+	       (header ? header->getSize() + sizeof(RtpExtensionHeader) : 0);
 }
 
+// Deprecated
 char *RtpHeader::getBody() {
-	return reinterpret_cast<char *>(&_ssrc + 1 + csrcCount()) + getExtensionHeaderSize();
+	auto header =
+	    extension() ? reinterpret_cast<RtpExtensionHeader *>(&_ssrc + 1 + csrcCount()) : nullptr;
+	return reinterpret_cast<char *>(&_ssrc + 1 + csrcCount()) +
+	       (header ? header->getSize() + sizeof(RtpExtensionHeader) : 0);
 }
 
 void RtpHeader::preparePacket() { _first |= (1 << 7); }
@@ -785,38 +866,50 @@ void RtcpApp::log() const {
 	             << ", name=" << name();
 }
 
-uint16_t RtpRtx::getOriginalSeqNo() const { return ntohs(*(uint16_t *)(header.getBody())); }
+uint16_t RtpRtx::getOriginalSeqNo(size_t totalSize) const {
+	if (totalSize < getSize(totalSize))
+		throw std::out_of_range("RTX packet is too small");
 
-const char *RtpRtx::getBody() const { return header.getBody() + sizeof(uint16_t); }
+	return ntohs(*reinterpret_cast<const uint16_t *>(header.getBody(totalSize)));
+}
 
-char *RtpRtx::getBody() { return header.getBody() + sizeof(uint16_t); }
+size_t RtpRtx::getSize(size_t totalSize) const {
+	return getBody(totalSize) - reinterpret_cast<const char *>(this);
+}
 
 size_t RtpRtx::getBodySize(size_t totalSize) const {
-	return totalSize - (getBody() - reinterpret_cast<const char *>(this));
+	size_t size = getSize(totalSize);
+	if (totalSize < size)
+		throw std::out_of_range("RTX packet is too small");
+
+	return totalSize - size;
 }
 
-size_t RtpRtx::getSize() const {
-	return static_cast<size_t>(header.getBody() - reinterpret_cast<const char *>(this)) +
-	       sizeof(uint16_t);
+const char *RtpRtx::getBody(size_t totalSize) const {
+	return header.getBody(totalSize) + sizeof(uint16_t);
 }
+
+char *RtpRtx::getBody(size_t totalSize) { return header.getBody(totalSize) + sizeof(uint16_t); }
 
 size_t RtpRtx::normalizePacket(size_t totalSize, SSRC originalSSRC, uint8_t originalPayloadType) {
-	if (totalSize < getSize())
+	if (totalSize < getSize(totalSize))
 		throw std::invalid_argument("Packet size is too small for RTX");
 
-	header.setSeqNumber(getOriginalSeqNo());
+	header.setSeqNumber(getOriginalSeqNo(totalSize));
 	header.setSsrc(originalSSRC);
 	header.setPayloadType(originalPayloadType);
-	memmove(header.getBody(), getBody(), getBodySize(totalSize));
+	std::memmove(header.getBody(totalSize), getBody(totalSize), getBodySize(totalSize));
 	return totalSize - 2;
 }
 
-size_t RtpRtx::copyTo(RtpHeader *dest, size_t totalSize, uint8_t originalPayloadType) {
-	auto headerSize = static_cast<size_t>(header.getBody() - reinterpret_cast<const char *>(this));
-	memmove(dest, this, headerSize);
-	dest->setSeqNumber(getOriginalSeqNo());
+size_t RtpRtx::copyTo(RtpHeader *dest, size_t totalSize, uint8_t originalPayloadType) const {
+	if (totalSize < getSize(totalSize))
+		throw std::invalid_argument("Packet size is too small for RTX");
+
+	std::memmove(dest, this, header.getBody(totalSize) - reinterpret_cast<const char *>(this));
+	dest->setSeqNumber(getOriginalSeqNo(totalSize));
 	dest->setPayloadType(originalPayloadType);
-	memmove(dest->getBody(), getBody(), getBodySize(totalSize));
+	std::memmove(dest->getBody(totalSize), getBody(totalSize), getBodySize(totalSize));
 	return totalSize;
 }
 

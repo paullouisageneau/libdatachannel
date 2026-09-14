@@ -59,7 +59,7 @@ message_ptr H264RtpDepacketizer::reassemble(message_buffer &buffer) {
 
 		nextSeqNumber = rtpHeader->seqNumber() + 1;
 
-		auto rtpHeaderSize = rtpHeader->getSize() + rtpHeader->getExtensionHeaderSize();
+		auto rtpHeaderSize = rtpHeader->getSize() + rtpHeader->getExtensionHeaderSize(packet->size());
 		auto paddingSize = 0;
 		if (rtpHeader->padding())
 			paddingSize = std::to_integer<uint8_t>(packet->back());

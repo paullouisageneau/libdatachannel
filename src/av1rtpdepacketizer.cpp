@@ -113,7 +113,8 @@ message_ptr AV1RtpDepacketizer::reassemble(message_buffer &buffer) {
 
 	for (const auto &packet : buffer) {
 		auto rtpHeader = reinterpret_cast<const RtpHeader *>(packet->data());
-		auto rtpHeaderSize = rtpHeader->getSize() + rtpHeader->getExtensionHeaderSize();
+		auto rtpHeaderSize =
+		    rtpHeader->getSize() + rtpHeader->getExtensionHeaderSize(packet->size());
 		auto paddingSize = 0;
 		if (rtpHeader->padding())
 			paddingSize = std::to_integer<uint8_t>(packet->back());

@@ -66,11 +66,22 @@ struct RTC_CPP_EXPORT RtpHeader {
 	[[nodiscard]] uint32_t ssrc() const;
 
 	[[nodiscard]] size_t getSize() const;
-	[[nodiscard]] size_t getExtensionHeaderSize() const;
-	[[nodiscard]] const RtpExtensionHeader *getExtensionHeader() const;
-	[[nodiscard]] RtpExtensionHeader *getExtensionHeader();
-	[[nodiscard]] const char *getBody() const;
-	[[nodiscard]] char *getBody();
+	[[nodiscard]] size_t getSize(size_t totalSize) const;
+
+	[[nodiscard]] const RtpExtensionHeader *getExtensionHeader(size_t totalSize) const;
+	[[nodiscard]] RtpExtensionHeader *getExtensionHeader(size_t totalSize);
+	[[nodiscard]] size_t getExtensionHeaderSize(size_t totalSize) const;
+
+	[[nodiscard]] const char *getBody(size_t totalSize) const;
+	[[nodiscard]] char *getBody(size_t totalSize);
+	[[nodiscard]] size_t getBodySize(size_t totalSize) const;
+
+	// Deprecated unsafe methods, do not use
+	[[deprecated("Use getExtensionHeaderSize(size_t totalSize) instead")]] [[nodiscard]] size_t getExtensionHeaderSize() const;
+	[[deprecated("Use getExtensionHeader(size_t totalSize) instead")]] [[nodiscard]] const RtpExtensionHeader *getExtensionHeader() const;
+	[[deprecated("Use getExtensionHeader(size_t totalSize) instead")]] [[nodiscard]] RtpExtensionHeader *getExtensionHeader();
+	[[deprecated("Use getBody(size_t totalSize) instead")]] [[nodiscard]] const char *getBody() const;
+	[[deprecated("Use getBody(size_t totalSize) instead")]] [[nodiscard]] char *getBody();
 
 	void log() const;
 
@@ -388,16 +399,16 @@ struct RTC_CPP_EXPORT RtcpApp {
 struct RTC_CPP_EXPORT RtpRtx {
 	RtpHeader header;
 
-	[[nodiscard]] const char *getBody() const;
-	[[nodiscard]] char *getBody();
+	[[nodiscard]] const char *getBody(size_t totalSize) const;
+	[[nodiscard]] char *getBody(size_t totalSize);
 	[[nodiscard]] size_t getBodySize(size_t totalSize) const;
-	[[nodiscard]] size_t getSize() const;
-	[[nodiscard]] uint16_t getOriginalSeqNo() const;
+	[[nodiscard]] size_t getSize(size_t totalSize) const;
+	[[nodiscard]] uint16_t getOriginalSeqNo(size_t totalSize) const;
 
 	// Returns the new size of the packet
 	size_t normalizePacket(size_t totalSize, SSRC originalSSRC, uint8_t originalPayloadType);
 
-	size_t copyTo(RtpHeader *dest, size_t totalSize, uint8_t originalPayloadType);
+	size_t copyTo(RtpHeader *dest, size_t totalSize, uint8_t originalPayloadType) const;
 };
 
 #pragma pack(pop)

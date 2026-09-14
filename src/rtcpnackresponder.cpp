@@ -145,8 +145,8 @@ message_ptr RtcpNackResponder::wrapInRtx(const message_ptr &original) {
 
 	if (!rtxSsrc || !rtxPayloadType)
 		return nullptr;
-	size_t headerSize =
-	    static_cast<size_t>(origRtp->getBody() - reinterpret_cast<const char *>(origRtp));
+
+	size_t headerSize = static_cast<size_t>(origRtp->getBody(original->size()) - reinterpret_cast<const char *>(origRtp));
 	size_t origPayloadSize = original->size() - headerSize;
 
 	// RTX packet = original header (modified) + 2-byte OSN + original payload
