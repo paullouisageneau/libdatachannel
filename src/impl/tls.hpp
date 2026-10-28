@@ -90,12 +90,38 @@ std::shared_ptr<mbedtls_x509_crt> new_x509_crt();
 
 namespace rtc::openssl {
 
+// Key exchange groups for (D)TLS, in OpenSSL group list syntax, most preferred first. As a client,
+// they match what Chrome sends: the supported groups are X25519MLKEM768, X25519, P-256 and P-384,
+// with key shares ("*") for X25519MLKEM768 and X25519, so that a (D)TLS 1.3 server needs no
+// HelloRetryRequest whether or not it supports post-quantum key agreement.
+// - X25519MLKEM768 is the hybrid post-quantum group (RFC 10024) that Chrome offers first for
+//   WebRTC. It requires (D)TLS 1.3 and is ignored in (D)TLS 1.2.
+// - X25519 is a SHOULD for (D)TLS 1.3 (RFC 8446 Section 9.1) and in BCP 195 (RFC 9325 Section
+//   4.2.1), and is the classical group browsers prefer.
+// - P-256 is a MUST for WebRTC over DTLS 1.2 (RFC 8827 Section 6.5) and for (D)TLS 1.3 (RFC 8446
+//   Section 9.1).
+// - P-384 is needed in (D)TLS 1.2 with any server whose ECDSA certificate uses it, as the server's
+//   certificate MUST respect the client's groups (RFC 8422 Section 5.3), and is a MUST for CNSA
+//   (D)TLS connections (RFC 9151 Section 5.1).
+// As a (D)TLS 1.3 server, the "/" puts X25519MLKEM768 in a tuple of its own, so it is chosen
+// whenever the client supports it, with a HelloRetryRequest if the client sent no key share for
+// it. Otherwise, the classical group is the one the client sent a key share for, if any, to avoid
+// a HelloRetryRequest.
+const char *const KEY_EXCHANGE_GROUPS = "*X25519MLKEM768/*X25519:P-256:P-384";
+
+// Used in order if OpenSSL rejects KEY_EXCHANGE_GROUPS: versions before 3.5 lack X25519MLKEM768
+// and the tuple syntax, and providers may lack some groups, X25519 in FIPS mode for instance
+const char *const KEY_EXCHANGE_GROUPS_FALLBACKS[] = {"X25519:P-256:P-384", "P-256:P-384"};
+
 void init();
 string error_string(unsigned long error);
 
 bool check(int success, const string &message = "OpenSSL error");
 bool check_error(int err, const string &message = "OpenSSL error",
                  const SSL *ssl = nullptr);
+
+// Sets KEY_EXCHANGE_GROUPS on ctx, or the first of KEY_EXCHANGE_GROUPS_FALLBACKS that OpenSSL takes
+void set_key_exchange_groups(SSL_CTX *ctx);
 
 BIO *BIO_new_from_file(const string &filename);
 
