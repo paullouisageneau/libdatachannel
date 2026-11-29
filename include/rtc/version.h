@@ -2,8 +2,8 @@
 #define RTC_VERSION_H
 
 #define RTC_VERSION_MAJOR 0
-#define RTC_VERSION_MINOR 24
-#define RTC_VERSION_PATCH 9
-#define RTC_VERSION "0.24.9"
+#define RTC_VERSION_MINOR 25
+#define RTC_VERSION_PATCH 0
+#define RTC_VERSION "0.25.0"
 
 #endif
