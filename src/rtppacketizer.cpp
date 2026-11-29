@@ -104,7 +104,7 @@ message_ptr RtpPacketizer::packetize(const binary &payload, bool mark, shared_pt
 	rtpExtHeaderSize = (rtpExtHeaderSize + 3) & ~3;
 
 	auto message = make_message(RtpHeaderSize + rtpExtHeaderSize + payload.size());
-	auto *rtp = (RtpHeader *)message->data();
+	auto *rtp = reinterpret_cast<RtpHeader *>(message->data());
 	rtp->setPayloadType(rtpConfig->payloadType);
 	rtp->setSeqNumber(rtpConfig->sequenceNumber++); // increase sequence number
 	rtp->setTimestamp(rtpConfig->timestamp);
@@ -117,7 +117,7 @@ message_ptr RtpPacketizer::packetize(const binary &payload, bool mark, shared_pt
 	if (rtpExtHeaderSize) {
 		rtp->setExtension(true);
 
-		auto extHeader = rtp->getExtensionHeader();
+		auto extHeader = rtp->getExtensionHeader(message->size());
 		extHeader->setProfileSpecificId(twoByteHeader ? 0x1000 : 0xbede);
 
 		auto headerLength = static_cast<uint16_t>(rtpExtHeaderSize / 4) - 1;
