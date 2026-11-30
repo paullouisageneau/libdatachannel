@@ -98,6 +98,7 @@ DtlsTransport::DtlsTransport(shared_ptr<IceTransport> lower, certificate_ptr cer
 		gnutls_transport_set_push_function(mSession, WriteCallback);
 		gnutls_transport_set_pull_function(mSession, ReadCallback);
 		gnutls_transport_set_pull_timeout_function(mSession, TimeoutCallback);
+		gnutls::set_transport_errno_function(mSession);
 
 	} catch (...) {
 		gnutls_deinit(mSession);
@@ -325,12 +326,11 @@ ssize_t DtlsTransport::WriteCallback(gnutls_transport_ptr_t ptr, const void *dat
 			auto b = reinterpret_cast<const byte *>(data);
 			t->outgoing(make_message(b, b + len));
 		}
-		gnutls_transport_set_errno(t->mSession, 0);
 		return ssize_t(len);
 
 	} catch (const std::exception &e) {
 		PLOG_WARNING << e.what();
-		gnutls_transport_set_errno(t->mSession, ECONNRESET);
+		gnutls::set_transport_errno(ECONNRESET);
 		return -1;
 	}
 }
@@ -341,7 +341,7 @@ ssize_t DtlsTransport::ReadCallback(gnutls_transport_ptr_t ptr, void *data, size
 		while (t->mIncomingQueue.running()) {
 			auto next = t->mIncomingQueue.pop();
 			if (!next) {
-				gnutls_transport_set_errno(t->mSession, EAGAIN);
+				gnutls::set_transport_errno(EAGAIN);
 				return -1;
 			}
 
@@ -351,17 +351,15 @@ ssize_t DtlsTransport::ReadCallback(gnutls_transport_ptr_t ptr, void *data, size
 
 			ssize_t len = std::min(maxlen, message->size());
 			std::memcpy(data, message->data(), len);
-			gnutls_transport_set_errno(t->mSession, 0);
 			return len;
 		}
 
 		// Closed
-		gnutls_transport_set_errno(t->mSession, 0);
 		return 0;
 
 	} catch (const std::exception &e) {
 		PLOG_WARNING << e.what();
-		gnutls_transport_set_errno(t->mSession, ECONNRESET);
+		gnutls::set_transport_errno(ECONNRESET);
 		return -1;
 	}
 }
