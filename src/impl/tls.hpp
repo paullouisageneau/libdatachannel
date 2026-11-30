@@ -36,6 +36,11 @@ void free_privkey(gnutls_x509_privkey_t *privkey);
 
 gnutls_datum_t make_datum(char *data, size_t size);
 
+// Transport callbacks report errno per thread with set_transport_errno(), as
+// gnutls_transport_set_errno() is unreliable when a session sends and receives on different threads
+void set_transport_errno_function(gnutls_session_t session);
+void set_transport_errno(int err);
+
 } // namespace rtc::gnutls
 
 #elif USE_MBEDTLS
