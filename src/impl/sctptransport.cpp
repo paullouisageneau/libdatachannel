@@ -336,8 +336,8 @@ void SctpTransport::onBufferedAmount(amount_callback callback) {
 }
 
 void SctpTransport::start() {
-	registerIncoming();
 	connect();
+	registerIncoming();
 }
 
 void SctpTransport::stop() { close(); }
