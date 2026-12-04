@@ -138,7 +138,7 @@ std::seed_seq random_seed() {
 	seed.push_back(
 	    static_cast<unsigned int>(std::hash<std::thread::id>{}(std::this_thread::get_id())));
 
-	return {seed.begin(), seed.end()};
+	return std::seed_seq(seed.begin(), seed.end());
 }
 
 uint64_t ntp_time() {
