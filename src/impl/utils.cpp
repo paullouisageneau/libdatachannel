@@ -138,7 +138,11 @@ std::seed_seq random_seed() {
 	seed.push_back(
 	    static_cast<unsigned int>(std::hash<std::thread::id>{}(std::this_thread::get_id())));
 
-	return {seed.begin(), seed.end()};
+	// 注意：不能写成 return {seed.begin(), seed.end()};
+	// 两个实参同类型时，列表初始化会优先匹配 initializer_list 构造函数，
+	// 于是实例化出 seed_seq(initializer_list<iterator>)，在 libstdc++ 的
+	// random.tcc 里对迭代器取模而编译失败。显式构造可绕开重载决议。
+	return std::seed_seq(seed.begin(), seed.end());
 }
 
 uint64_t ntp_time() {
