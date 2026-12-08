@@ -581,16 +581,6 @@ IceTransport::IceTransport(const Configuration &config, candidate_callback candi
 			break;
 	}
 
-#if RTC_NICE_RESOLVES_HOSTNAMES
-	const auto stunCount = std::count_if(servers.begin(), servers.end(), [](const IceServer &s) {
-		return !s.hostname.empty() && s.type == IceServer::Type::Stun;
-	});
-	if (stunCount > 1) {
-		PLOG_WARNING << "Ignoring " << (stunCount - 1)
-		             << " additional STUN server(s): libnice uses a single STUN server";
-	}
-#endif
-
 	// Add TURN servers
 	for (const auto &server : servers)
 		if (!server.hostname.empty() && server.type != IceServer::Type::Stun)
