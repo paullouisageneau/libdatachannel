@@ -39,7 +39,7 @@ void RtpDepacketizer::incoming(message_vector &messages,
 		if (message->size() < header->getSize())
 			continue; // truncated header
 
-		auto totalHeaderSize = header->getSize() + header->getExtensionHeaderSize();
+		auto totalHeaderSize = header->getSize() + header->getExtensionHeaderSize(message->size());
 		if (message->size() < totalHeaderSize)
 			continue; // truncated header
 

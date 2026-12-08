@@ -21,8 +21,11 @@ using chrono::milliseconds;
 using chrono::seconds;
 using chrono::steady_clock;
 
+TestResult test_certificate_small_thread_pool();
 TestResult test_connectivity();
 TestResult test_connectivity_fail_on_wrong_fingerprint();
+TestResult test_remote_candidate_after_close();
+TestResult test_dtls_startup_after_remote_description();
 TestResult test_pem();
 TestResult test_negotiated();
 TestResult test_reliability();
@@ -49,6 +52,7 @@ TestResult test_capi_connectivity();
 TestResult test_capi_track();
 TestResult test_websocket();
 TestResult test_websocketserver();
+TestResult test_websocketserver_tls_concurrent_send_recv();
 TestResult test_capi_websocketserver();
 size_t benchmark(chrono::milliseconds duration);
 
@@ -85,8 +89,11 @@ TestResult test_capi_cleanup() {
 
 static const vector<Test> tests = {
     // C++ API tests
+    Test("Certificate generation with small thread pool", test_certificate_small_thread_pool),
+    Test("DTLS startup after remote description", test_dtls_startup_after_remote_description),
     Test("WebRTC connectivity", test_connectivity),
     Test("WebRTC broken fingerprint", test_connectivity_fail_on_wrong_fingerprint),
+    Test("WebRTC remote candidate after close", test_remote_candidate_after_close),
     Test("pem", test_pem),
     // TODO: Temporarily disabled as the Open Relay TURN server is unreliable
     // Test("WebRTC TURN connectivity", test_turn_connectivity),
@@ -116,6 +123,8 @@ static const vector<Test> tests = {
     // TODO: Temporarily disabled as the echo service is unreliable
     // Test("WebSocket", test_websocket),
     Test("WebSocketServer", test_websocketserver),
+    Test("WebSocketServer TLS concurrent send and receive",
+         test_websocketserver_tls_concurrent_send_recv),
 #endif
     Test("Cleanup", test_cleanup),
     // C API tests

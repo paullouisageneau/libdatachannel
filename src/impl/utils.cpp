@@ -47,6 +47,7 @@ std::vector<string> explode(const string &str, char delim) {
 string implode(const std::vector<string> &tokens, char delim) {
 	string sdelim(1, delim);
 	std::ostringstream ss;
+	ss.imbue(std::locale::classic());
 	std::copy(tokens.begin(), tokens.end(), std::ostream_iterator<string>(ss, sdelim.c_str()));
 	string result = ss.str();
 	if (result.size() > 0)
@@ -137,7 +138,7 @@ std::seed_seq random_seed() {
 	seed.push_back(
 	    static_cast<unsigned int>(std::hash<std::thread::id>{}(std::this_thread::get_id())));
 
-	return {seed.begin(), seed.end()};
+	return std::seed_seq(seed.begin(), seed.end());
 }
 
 uint64_t ntp_time() {

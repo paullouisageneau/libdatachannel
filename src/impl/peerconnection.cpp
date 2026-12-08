@@ -50,13 +50,11 @@ PeerConnection::PeerConnection(Configuration config_) : config(std::move(config_
 	PLOG_VERBOSE << "Creating PeerConnection";
 
 	if (config.certificatePemFile && config.keyPemFile) {
-		std::promise<certificate_ptr> cert;
-		cert.set_value(std::make_shared<Certificate>(
+		mCertificate = FutureCertificate(std::make_shared<Certificate>(
 		    config.certificatePemFile->find(PemBeginCertificateTag) != string::npos
 		        ? Certificate::FromString(*config.certificatePemFile, *config.keyPemFile)
 		        : Certificate::FromFile(*config.certificatePemFile, *config.keyPemFile,
 		                                config.keyPemPass.value_or(""))));
-		mCertificate = cert.get_future();
 	} else if (!config.certificatePemFile && !config.keyPemFile) {
 		mCertificate = make_certificate(config.certificateType);
 	} else {
@@ -171,7 +169,8 @@ shared_ptr<IceTransport> PeerConnection::initIceTransport() {
 						    break;
 					    case IceTransport::State::Connected:
 						    changeIceState(IceState::Connected);
-						    initDtlsTransport();
+						    if (remoteDescription())
+							    initDtlsTransport();
 						    break;
 					    case IceTransport::State::Completed:
 						    changeIceState(IceState::Completed);
@@ -221,6 +220,7 @@ shared_ptr<IceTransport> PeerConnection::initIceTransport() {
 
 shared_ptr<DtlsTransport> PeerConnection::initDtlsTransport() {
 	try {
+		std::lock_guard lock(mDtlsTransportInitMutex);
 		if (auto transport = std::atomic_load(&mDtlsTransport))
 			return transport;
 
@@ -302,6 +302,10 @@ shared_ptr<DtlsTransport> PeerConnection::initDtlsTransport() {
 
 shared_ptr<SctpTransport> PeerConnection::initSctpTransport() {
 	try {
+		// The DTLS transport's Connected callback and processRemoteDescription() may both start
+		// the SCTP transport: the second must find the first's rather than replace it, which
+		// would destroy the first and stop the DTLS transport under it.
+		std::lock_guard lock(mSctpTransportInitMutex);
 		if (auto transport = std::atomic_load(&mSctpTransport))
 			return transport;
 
@@ -603,7 +607,7 @@ void PeerConnection::dispatchMedia([[maybe_unused]] message_ptr message) {
 					auto sdes = reinterpret_cast<RtcpSdes *>(header);
 					if (!sdes->isValid()) {
 						PLOG_WARNING << "RTCP SDES packet is invalid";
-						continue;
+						break;
 					}
 					for (unsigned int i = 0; i < sdes->chunksCount(); i++) {
 						auto chunk = sdes->getChunk(i);
@@ -1186,6 +1190,14 @@ void PeerConnection::processRemoteDescription(Description description) {
 	}
 
 	auto dtlsTransport = std::atomic_load(&mDtlsTransport);
+	if (!dtlsTransport) {
+		// ICE might have connected before the remote fingerprint was committed.
+		auto iceTransport = std::atomic_load(&mIceTransport);
+		if (iceTransport && (iceTransport->state() == Transport::State::Connected ||
+		                     iceTransport->state() == Transport::State::Completed))
+			dtlsTransport = initDtlsTransport();
+	}
+
 	if (description.hasApplication()) {
 		auto sctpTransport = std::atomic_load(&mSctpTransport);
 		if (!sctpTransport && dtlsTransport &&
@@ -1208,8 +1220,12 @@ void PeerConnection::processRemoteCandidate(Candidate candidate) {
 		if (!mRemoteDescription)
 			throw std::logic_error("Got a remote candidate without remote description");
 
-		if (!iceTransport)
+		if (!iceTransport) {
+			if (state.load() == State::Closed)
+				return;
+
 			throw std::logic_error("Got a remote candidate without ICE transport");
+		}
 
 		candidate.hintMid(mRemoteDescription->bundleMid());
 
@@ -1366,6 +1382,7 @@ bool PeerConnection::changeState(State newState) {
 	} while (!state.compare_exchange_weak(current, newState));
 
 	std::ostringstream s;
+	s.imbue(std::locale::classic());
 	s << newState;
 	PLOG_INFO << "Changed state to " << s.str();
 
@@ -1384,6 +1401,7 @@ bool PeerConnection::changeIceState(IceState newState) {
 		return false;
 
 	std::ostringstream s;
+	s.imbue(std::locale::classic());
 	s << newState;
 	PLOG_INFO << "Changed ICE state to " << s.str();
 
@@ -1402,6 +1420,7 @@ bool PeerConnection::changeGatheringState(GatheringState newState) {
 		return false;
 
 	std::ostringstream s;
+	s.imbue(std::locale::classic());
 	s << newState;
 	PLOG_INFO << "Changed gathering state to " << s.str();
 	mProcessor.enqueue(&PeerConnection::trigger<GatheringState>, shared_from_this(),
@@ -1415,6 +1434,7 @@ bool PeerConnection::changeSignalingState(SignalingState newState) {
 		return false;
 
 	std::ostringstream s;
+	s.imbue(std::locale::classic());
 	s << newState;
 	PLOG_INFO << "Changed signaling state to " << s.str();
 	mProcessor.enqueue(&PeerConnection::trigger<SignalingState>, shared_from_this(),
