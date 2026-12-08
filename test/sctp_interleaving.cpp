@@ -80,12 +80,16 @@ TestResult test_sctp_interleaving() {
 	};
 
 	const binary largeMessage = makePattern(384 * 1024);
+	// This exceeds the default 512 KiB SCTP partial-delivery point.
+	const binary unorderedLargeMessage = makePattern(768 * 1024);
 	const int expectedLargeMessages = 2;
 	const int expectedReliableMessages = 20;
 	const int expectedUnreliableMessages = 4;
+	const int expectedUnorderedLargeMessages = 8;
 	atomic<int> largeReceived = 0;
 	atomic<int> reliableReceived = 0;
 	atomic<int> unreliableReceived = 0;
+	atomic<int> unorderedLargeReceived = 0;
 	atomic<int> firstDataMessage = 0;
 
 	shared_ptr<DataChannel> bulk2;
@@ -114,12 +118,16 @@ TestResult test_sctp_interleaving() {
 			std::atomic_store(&bulk2, dc);
 		} else if (label == "interleave-reliable") {
 			dc->onMessage([&](const variant<binary, string> &message) {
-				int expected = 0;
-				firstDataMessage.compare_exchange_strong(expected, 2);
-				if (!holds_alternative<string>(message)) {
-					fail("Reliable small channel received a non-string message");
+				if (const auto *data = get_if<binary>(&message)) {
+					if (*data != unorderedLargeMessage) {
+						fail("Unordered channel received corrupted binary data");
+						return;
+					}
+					++unorderedLargeReceived;
 					return;
 				}
+				int expected = 0;
+				firstDataMessage.compare_exchange_strong(expected, 2);
 				const auto &text = get<string>(message);
 				if (text.rfind("reliable-", 0) != 0) {
 					fail("Reliable small channel received corrupted string data");
@@ -187,6 +195,14 @@ TestResult test_sctp_interleaving() {
 		                      unreliableReceived > 0);
 	    },
 	    15s);
+
+	// Send one message at a time so a stalled transfer points to the receive window.
+	for (int i = 0; delivered && !failed && i < expectedUnorderedLargeMessages; ++i) {
+		reliable1->send(unorderedLargeMessage);
+		if (!waitUntil([&] { return failed || unorderedLargeReceived > i; }, 10s)) {
+			fail("Timed out waiting for unordered large message " + to_string(i + 1));
+		}
+	}
 
 	pc1.close();
 	pc2.close();
