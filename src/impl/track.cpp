@@ -76,23 +76,19 @@ void Track::close() {
 	}
 }
 
-message_variant Track::trackMessageToVariant(message_ptr message) {
-	if (message->type == Message::Control)
-		return to_variant(*message); // The same message may be frowarded into multiple Tracks
-	else
-		return to_variant(std::move(*message));
-}
-
 optional<message_variant> Track::receive() {
 	if (auto next = mRecvQueue.pop()) {
-		return trackMessageToVariant(*next);
+		if ((*next)->type == Message::Control)
+			return to_variant(**next); // The same message may be forwarded into multiple Tracks
+		else
+			return to_variant(std::move(**next));
 	}
 	return nullopt;
 }
 
 optional<message_variant> Track::peek() {
 	if (auto next = mRecvQueue.peek()) {
-		return trackMessageToVariant(*next);
+		return to_variant(**next);
 	}
 	return nullopt;
 }
@@ -255,7 +251,10 @@ void Track::flushPendingMessages() {
 			if (message->frameInfo && frameCallback) {
 				frameCallback(std::move(*message), std::move(*message->frameInfo));
 			} else if (!message->frameInfo && messageCallback) {
-				messageCallback(trackMessageToVariant(message));
+				if (message->type == Message::Control)
+					messageCallback(to_variant(*message)); // The same message may be forwarded into multiple Tracks
+				else
+					messageCallback(to_variant(std::move(*message)));
 			}
 		} catch (const std::exception &e) {
 			PLOG_WARNING << "Uncaught exception in callback: " << e.what();

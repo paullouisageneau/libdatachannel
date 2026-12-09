@@ -39,7 +39,6 @@ public:
 	optional<message_variant> peek() override;
 	size_t availableAmount() const override;
 	void flushPendingMessages() override;
-	message_variant trackMessageToVariant(message_ptr message);
 
 	void sendFrame(binary data, const FrameInfo &frame);
 
