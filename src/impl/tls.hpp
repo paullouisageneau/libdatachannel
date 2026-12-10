@@ -25,11 +25,19 @@ namespace rtc::gnutls {
 
 #if GNUTLS_VERSION_NUMBER >= 0x030600
 // Priorities to append to a priority string, as with OpenSSL: key exchange groups P-384, then
-// P-256, then X25519; and as a server our order wins over the client's (%SERVER_PRECEDENCE).
-// GnuTLS before 3.6 has no group priorities, so it keeps its defaults.
+// P-256, then X25519; ciphers AES-256-GCM, then AES-128-GCM, then ChaCha20-Poly1305, then the rest
+// of SECURE128's; and as a server our order wins over the client's (%SERVER_PRECEDENCE). GnuTLS
+// before 3.6 has no group priorities, so it keeps its defaults.
 const char *const PRIORITIES =
-    "-GROUP-ALL:+GROUP-SECP384R1:+GROUP-SECP256R1:+GROUP-X25519:%SERVER_PRECEDENCE";
+    "-GROUP-ALL:+GROUP-SECP384R1:+GROUP-SECP256R1:+GROUP-X25519:"
+    "-CIPHER-ALL:+AES-256-GCM:+AES-128-GCM:+CHACHA20-POLY1305:+AES-256-CCM:+AES-128-CCM:"
+    "+AES-256-CBC:+AES-128-CBC:%SERVER_PRECEDENCE";
 #endif
+
+// Appended last for DTLS, as with OpenSSL: AEAD cipher suites only, which drops the CBC ones,
+// and ECDHE key exchange only, so no static RSA, which has no forward secrecy, and no
+// finite-field DHE, whose parameters the server chooses
+const char *const DTLS_RESTRICTIONS = "-MAC-ALL:+AEAD:-RSA:-DHE-RSA:-DHE-DSS";
 
 bool check(int ret, const string &message = "GnuTLS error");
 
@@ -86,6 +94,14 @@ string format_time(const std::chrono::system_clock::time_point &tp);
 
 std::shared_ptr<mbedtls_pk_context> new_pk_context();
 std::shared_ptr<mbedtls_x509_crt> new_x509_crt();
+
+// Mbed TLS's supported cipher suites, reordered as with OpenSSL: the TLS 1.3 and ECDHE suites with
+// AES-256-GCM, then with AES-128-GCM, then with ChaCha20-Poly1305, then all others in Mbed TLS's
+// order. Its default puts ChaCha20-Poly1305 first, and as a server Mbed TLS follows its own order.
+// For DTLS, as with OpenSSL, only AEAD suites with ECDHE key exchange are kept: none with static
+// RSA or static ECDH, which have no forward secrecy, finite-field DHE, or pre-shared keys. The
+// list is zero-terminated and lives until exit, for mbedtls_ssl_conf_ciphersuites().
+const int *cipher_suites(bool dtls = false);
 
 } // namespace rtc::mbedtls
 
@@ -151,6 +167,14 @@ bool check_error(int err, const string &message = "OpenSSL error",
 // Sets KEY_EXCHANGE_GROUPS on ctx, or the first of KEY_EXCHANGE_GROUPS_FALLBACKS that OpenSSL
 // takes.
 void set_key_exchange_groups(SSL_CTX *ctx);
+
+// Cipher suites, most preferred first, for the server preference that the transports set:
+// AES-256-GCM, then AES-128-GCM, then ChaCha20-Poly1305. CIPHERS_PREFIX leads the (D)TLS 1.2 cipher
+// lists, and TLS13_CIPHER_SUITES replaces OpenSSL's (D)TLS 1.3 default, which puts
+// ChaCha20-Poly1305 second.
+const char *const CIPHERS_PREFIX = "ECDHE+AESGCM+AES256:ECDHE+AESGCM:ECDHE+CHACHA20:";
+const char *const TLS13_CIPHER_SUITES =
+    "TLS_AES_256_GCM_SHA384:TLS_AES_128_GCM_SHA256:TLS_CHACHA20_POLY1305_SHA256";
 
 BIO *BIO_new_from_file(const string &filename);
 

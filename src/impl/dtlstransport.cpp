@@ -82,6 +82,7 @@ DtlsTransport::DtlsTransport(shared_ptr<IceTransport> lower, certificate_ptr cer
 #if GNUTLS_VERSION_NUMBER >= 0x030600
 		priorities += string(":") + gnutls::PRIORITIES;
 #endif
+		priorities += string(":") + gnutls::DTLS_RESTRICTIONS;
 		const char *err_pos = NULL;
 		gnutls::check(gnutls_priority_set_direct(mSession, priorities.c_str(), &err_pos),
 		              "Failed to set TLS priorities");
@@ -239,6 +240,9 @@ void DtlsTransport::doRecv() {
 			if (const char *group = gnutls_group_get_name(gnutls_group_get(mSession)))
 				negotiated += string(", ") + group;
 #endif
+			if (const char *suite = gnutls_cipher_suite_get_name(
+			        gnutls_kx_get(mSession), gnutls_cipher_get(mSession), gnutls_mac_get(mSession)))
+				negotiated += string(", ") + suite;
 			PLOG_INFO << "DTLS handshake finished (" << negotiated << ")";
 			changeState(State::Connected);
 			postHandshake();
@@ -433,6 +437,7 @@ DtlsTransport::DtlsTransport(shared_ptr<IceTransport> lower, certificate_ptr cer
 #if MBEDTLS_VERSION_NUMBER >= 0x03010000
 		mbedtls_ssl_conf_groups(&mConf, mbedtls::KEY_EXCHANGE_GROUPS);
 #endif
+		mbedtls_ssl_conf_ciphersuites(&mConf, mbedtls::cipher_suites(true));
 #if defined(MBEDTLS_SSL_SESSION_TICKETS) && defined(MBEDTLS_SSL_CLI_C)
 		// In WebRTC, DTLS sessions are never resumed, so don't use session tickets (the server
 		// never issues any)
@@ -587,7 +592,7 @@ void DtlsTransport::doRecv() {
 					}
 
 					PLOG_INFO << "DTLS handshake finished (" << mbedtls_ssl_get_version(&mSsl)
-					          << ")";
+					          << ", " << mbedtls_ssl_get_ciphersuite(&mSsl) << ")";
 					changeState(State::Connected);
 					postHandshake();
 					break;
@@ -803,8 +808,19 @@ DtlsTransport::DtlsTransport(shared_ptr<IceTransport> lower, certificate_ptr cer
 		                   CertificateCallback);
 		SSL_CTX_set_verify_depth(mCtx, 1);
 
-		openssl::check(SSL_CTX_set_cipher_list(mCtx, "ALL:!SHA256:!SHA384:!aPSK:!ECDSA+SHA1:!ADH:!LOW:!EXP:!MD5:!3DES:!SSLv3:!TLSv1"),
+		// AEAD cipher suites with ECDHE key exchange only: no static RSA (kRSA), which has no
+		// forward secrecy, and no finite-field DHE (kDHE), whose parameters the server chooses.
+		// !SHA1 is needed from OpenSSL 4.0, where SSLv3 no longer matches the CBC suites with
+		// SHA-1.
+		const string ciphers = string(openssl::CIPHERS_PREFIX) +
+		                       "ALL:!kRSA:!kDHE:!SHA1:!SHA256:!SHA384:!aPSK:!ADH:!LOW:!EXP:!MD5:"
+		                       "!3DES:!SSLv3:!TLSv1";
+		openssl::check(SSL_CTX_set_cipher_list(mCtx, ciphers.c_str()),
 		               "Failed to set SSL priorities");
+#if OPENSSL_VERSION_NUMBER >= 0x10101000L
+		openssl::check(SSL_CTX_set_ciphersuites(mCtx, openssl::TLS13_CIPHER_SUITES),
+		               "Failed to set TLS 1.3 cipher suites");
+#endif
 
 #if OPENSSL_VERSION_NUMBER >= 0x30000000
 		openssl::set_key_exchange_groups(mCtx);
@@ -1020,6 +1036,7 @@ void DtlsTransport::doRecv() {
 					if (const char *group = SSL_get0_group_name(mSsl))
 						negotiated += string(", ") + group;
 #endif
+					negotiated += string(", ") + SSL_get_cipher_name(mSsl);
 					PLOG_INFO << "DTLS handshake finished (" << negotiated << ")";
 					postHandshake();
 					changeState(State::Connected);

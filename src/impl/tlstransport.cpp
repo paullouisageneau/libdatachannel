@@ -343,6 +343,7 @@ TlsTransport::TlsTransport(variant<shared_ptr<TcpTransport>, shared_ptr<HttpProx
 #if MBEDTLS_VERSION_NUMBER >= 0x03010000
 		mbedtls_ssl_conf_groups(&mConf, mbedtls::KEY_EXCHANGE_GROUPS);
 #endif
+		mbedtls_ssl_conf_ciphersuites(&mConf, mbedtls::cipher_suites());
 
 		if (certificate) {
 			auto [crt, pk] = certificate->credentials();
@@ -598,8 +599,15 @@ TlsTransport::TlsTransport(variant<shared_ptr<TcpTransport>, shared_ptr<HttpProx
 		if (!(mCtx = SSL_CTX_new(TLS_method()))) // version-flexible
 			throw std::runtime_error("Failed to create SSL context");
 
-		openssl::check(SSL_CTX_set_cipher_list(mCtx, "ALL:!LOW:!EXP:!RC4:!MD5:@STRENGTH"),
+		// Without @STRENGTH, which would rank AES-256-CBC ahead of AES-128-GCM under server
+		// preference
+		const string ciphers = string(openssl::CIPHERS_PREFIX) + "ALL:!LOW:!EXP:!RC4:!MD5";
+		openssl::check(SSL_CTX_set_cipher_list(mCtx, ciphers.c_str()),
 		               "Failed to set SSL priorities");
+#if OPENSSL_VERSION_NUMBER >= 0x10101000L
+		openssl::check(SSL_CTX_set_ciphersuites(mCtx, openssl::TLS13_CIPHER_SUITES),
+		               "Failed to set TLS 1.3 cipher suites");
+#endif
 
 #if OPENSSL_VERSION_NUMBER >= 0x30000000
 		openssl::set_key_exchange_groups(mCtx);
