@@ -23,6 +23,14 @@
 
 namespace rtc::gnutls {
 
+#if GNUTLS_VERSION_NUMBER >= 0x030600
+// Priorities to append to a priority string, as with OpenSSL: key exchange groups P-384, then
+// P-256, then X25519; and as a server our order wins over the client's (%SERVER_PRECEDENCE).
+// GnuTLS before 3.6 has no group priorities, so it keeps its defaults.
+const char *const PRIORITIES =
+    "-GROUP-ALL:+GROUP-SECP384R1:+GROUP-SECP256R1:+GROUP-X25519:%SERVER_PRECEDENCE";
+#endif
+
 bool check(int ret, const string &message = "GnuTLS error");
 
 gnutls_certificate_credentials_t *new_credentials();
@@ -54,6 +62,17 @@ gnutls_datum_t make_datum(char *data, size_t size);
 #endif
 
 namespace rtc::mbedtls {
+
+#if MBEDTLS_VERSION_NUMBER >= 0x03010000
+// Key exchange groups, most preferred first: P-384, then P-256, then X25519, as with OpenSSL. As a
+// server, Mbed TLS always follows its own order.
+const uint16_t KEY_EXCHANGE_GROUPS[] = {
+    MBEDTLS_SSL_IANA_TLS_GROUP_SECP384R1,
+    MBEDTLS_SSL_IANA_TLS_GROUP_SECP256R1,
+    MBEDTLS_SSL_IANA_TLS_GROUP_X25519,
+    MBEDTLS_SSL_IANA_TLS_GROUP_NONE,
+};
+#endif
 
 void init();
 
@@ -90,12 +109,48 @@ std::shared_ptr<mbedtls_x509_crt> new_x509_crt();
 
 namespace rtc::openssl {
 
+// Key exchange groups for (D)TLS, in OpenSSL group list syntax, most preferred first: the hybrid
+// post-quantum groups SecP384r1MLKEM1024 and X25519MLKEM768, then the classical groups P-384, P-256
+// and X25519. As a (D)TLS 1.3 client, key shares ("*") are sent for SecP384r1MLKEM1024,
+// X25519MLKEM768 and P-384, which fits the ClientHello in three records at the usual WebRTC MTU, so
+// that a server that has any of them needs no HelloRetryRequest. This includes Chrome and Firefox,
+// as Firefox takes an X25519MLKEM768 key share in place of the X25519 it prefers. A server that
+// only takes X25519, like Chrome without post-quantum, asks for it with a HelloRetryRequest. P-256
+// and X25519 are only meant for peers that lack P-384.
+// - SecP384r1MLKEM1024 is the hybrid post-quantum group (RFC 10024) built on ML-KEM-1024 and P-384,
+//   the strongest that OpenSSL offers.
+// - X25519MLKEM768 is the hybrid post-quantum group (RFC 10024) that Chrome offers first for
+//   WebRTC.
+// - Both require (D)TLS 1.3 and are ignored in (D)TLS 1.2.
+// - P-384 is the strongest classical group, a MUST for CNSA (D)TLS connections (RFC 9151 Section
+//   5.1), and is needed in (D)TLS 1.2 with any server whose ECDSA certificate uses it, as the
+//   server's certificate MUST respect the client's groups (RFC 8422 Section 5.3).
+// - P-256 is a MUST for WebRTC over DTLS 1.2 (RFC 8827 Section 6.5) and for (D)TLS 1.3 (RFC 8446
+//   Section 9.1).
+// - X25519 is a SHOULD for (D)TLS 1.3 (RFC 8446 Section 9.1) and in BCP 195 (RFC 9325 Section
+//   4.2.1).
+// As a (D)TLS 1.3 server, the "/" puts each group in a tuple of its own, so the first one the
+// client supports is chosen, with a HelloRetryRequest if the client sent no key share for it. In
+// (D)TLS 1.2, which has no post-quantum groups, the transports set SSL_OP_CIPHER_SERVER_PREFERENCE
+// so that the server picks P-384, then P-256, then X25519 as well.
+const char *const KEY_EXCHANGE_GROUPS = "*SecP384r1MLKEM1024/*X25519MLKEM768/*P-384/P-256/X25519";
+
+// Used in order if OpenSSL rejects KEY_EXCHANGE_GROUPS: versions before 3.5 lack the hybrid groups,
+// DTLS 1.3 and the tuple syntax, and providers may lack some groups, X25519 in FIPS mode for
+// instance. Without the tuple syntax, a (D)TLS 1.3 client sends a key share for the first group.
+const char *const KEY_EXCHANGE_GROUPS_FALLBACKS[] = {"*X25519MLKEM768/*P-384/P-256/X25519",
+                                                     "P-384:P-256:X25519", "P-384:P-256"};
+
 void init();
 string error_string(unsigned long error);
 
 bool check(int success, const string &message = "OpenSSL error");
 bool check_error(int err, const string &message = "OpenSSL error",
                  const SSL *ssl = nullptr);
+
+// Sets KEY_EXCHANGE_GROUPS on ctx, or the first of KEY_EXCHANGE_GROUPS_FALLBACKS that OpenSSL
+// takes.
+void set_key_exchange_groups(SSL_CTX *ctx);
 
 BIO *BIO_new_from_file(const string &filename);
 

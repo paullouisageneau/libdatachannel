@@ -78,9 +78,12 @@ DtlsTransport::DtlsTransport(shared_ptr<IceTransport> lower, certificate_ptr cer
 		// RFC 8261: SCTP performs segmentation and reassembly based on the path MTU.
 		// Therefore, the DTLS layer MUST NOT use any compression algorithm.
 		// See https://www.rfc-editor.org/rfc/rfc8261.html#section-5
-		const char *priorities = "SECURE128:-VERS-SSL3.0:-ARCFOUR-128:-COMP-ALL:+COMP-NULL";
+		string priorities = "SECURE128:-VERS-SSL3.0:-ARCFOUR-128:-COMP-ALL:+COMP-NULL";
+#if GNUTLS_VERSION_NUMBER >= 0x030600
+		priorities += string(":") + gnutls::PRIORITIES;
+#endif
 		const char *err_pos = NULL;
-		gnutls::check(gnutls_priority_set_direct(mSession, priorities, &err_pos),
+		gnutls::check(gnutls_priority_set_direct(mSession, priorities.c_str(), &err_pos),
 		              "Failed to set TLS priorities");
 
 		// RFC 8827: The DTLS-SRTP protection profile SRTP_AES128_CM_HMAC_SHA1_80 MUST be supported
@@ -231,7 +234,12 @@ void DtlsTransport::doRecv() {
 			// See https://www.rfc-editor.org/rfc/rfc8261.html#section-5
 			gnutls_dtls_set_mtu(mSession, bufferSize + 1);
 
-			PLOG_INFO << "DTLS handshake finished";
+			string negotiated = gnutls_protocol_get_name(gnutls_protocol_get_version(mSession));
+#if GNUTLS_VERSION_NUMBER >= 0x030600
+			if (const char *group = gnutls_group_get_name(gnutls_group_get(mSession)))
+				negotiated += string(", ") + group;
+#endif
+			PLOG_INFO << "DTLS handshake finished (" << negotiated << ")";
 			changeState(State::Connected);
 			postHandshake();
 		}
@@ -422,6 +430,9 @@ DtlsTransport::DtlsTransport(shared_ptr<IceTransport> lower, certificate_ptr cer
 
 		mbedtls_ssl_conf_dtls_cookies(&mConf, NULL, NULL, NULL);
 		mbedtls_ssl_conf_dtls_srtp_protection_profiles(&mConf, srtpSupportedProtectionProfiles);
+#if MBEDTLS_VERSION_NUMBER >= 0x03010000
+		mbedtls_ssl_conf_groups(&mConf, mbedtls::KEY_EXCHANGE_GROUPS);
+#endif
 #if defined(MBEDTLS_SSL_SESSION_TICKETS) && defined(MBEDTLS_SSL_CLI_C)
 		// In WebRTC, DTLS sessions are never resumed, so don't use session tickets (the server
 		// never issues any)
@@ -575,7 +586,8 @@ void DtlsTransport::doRecv() {
 						mbedtls_ssl_set_mtu(&mSsl, static_cast<unsigned int>(bufferSize + 1));
 					}
 
-					PLOG_INFO << "DTLS handshake finished";
+					PLOG_INFO << "DTLS handshake finished (" << mbedtls_ssl_get_version(&mSsl)
+					          << ")";
 					changeState(State::Connected);
 					postHandshake();
 					break;
@@ -775,8 +787,11 @@ DtlsTransport::DtlsTransport(shared_ptr<IceTransport> lower, certificate_ptr cer
 		// See https://www.rfc-editor.org/rfc/rfc8827.html#section-6.5
 		// In WebRTC, DTLS sessions are never resumed, so don't use session tickets or the session
 		// cache, which would only enlarge the handshake
+		// As a server, prefer our own order of key exchange groups and ciphers, see
+		// openssl::KEY_EXCHANGE_GROUPS
 		SSL_CTX_set_options(mCtx, SSL_OP_NO_SSLv3 | SSL_OP_NO_COMPRESSION | SSL_OP_NO_QUERY_MTU |
-		                              SSL_OP_NO_RENEGOTIATION | SSL_OP_NO_TICKET);
+		                              SSL_OP_NO_RENEGOTIATION | SSL_OP_NO_TICKET |
+		                              SSL_OP_CIPHER_SERVER_PREFERENCE);
 		SSL_CTX_set_session_cache_mode(mCtx, SSL_SESS_CACHE_OFF);
 
 		SSL_CTX_set_min_proto_version(mCtx, DTLS1_VERSION);
@@ -792,7 +807,7 @@ DtlsTransport::DtlsTransport(shared_ptr<IceTransport> lower, certificate_ptr cer
 		               "Failed to set SSL priorities");
 
 #if OPENSSL_VERSION_NUMBER >= 0x30000000
-		openssl::check(SSL_CTX_set1_groups_list(mCtx, "P-256"), "Failed to set SSL groups");
+		openssl::set_key_exchange_groups(mCtx);
 #else
 		auto ecdh = unique_ptr<EC_KEY, decltype(&EC_KEY_free)>(
 		    EC_KEY_new_by_curve_name(NID_X9_62_prime256v1), EC_KEY_free);
@@ -1000,7 +1015,12 @@ void DtlsTransport::doRecv() {
 						SSL_set_mtu(mSsl, bufferSize + 1);
 					}
 
-					PLOG_INFO << "DTLS handshake finished";
+					string negotiated = SSL_get_version(mSsl);
+#if OPENSSL_VERSION_NUMBER >= 0x30200000
+					if (const char *group = SSL_get0_group_name(mSsl))
+						negotiated += string(", ") + group;
+#endif
+					PLOG_INFO << "DTLS handshake finished (" << negotiated << ")";
 					postHandshake();
 					changeState(State::Connected);
 				}

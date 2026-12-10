@@ -212,6 +212,17 @@ bool check(int success, const string &message) {
 	throw std::runtime_error(message + (last_error != 0 ? ": " + error_string(last_error) : ""));
 }
 
+void set_key_exchange_groups(SSL_CTX *ctx) {
+	int success = SSL_CTX_set1_groups_list(ctx, KEY_EXCHANGE_GROUPS);
+	for (const char *groups : KEY_EXCHANGE_GROUPS_FALLBACKS) {
+		if (success == 1)
+			break;
+		ERR_clear_error();
+		success = SSL_CTX_set1_groups_list(ctx, groups);
+	}
+	check(success, "Failed to set SSL groups");
+}
+
 namespace {
 
 string want_string(int want) {
