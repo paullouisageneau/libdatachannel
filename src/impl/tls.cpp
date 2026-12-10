@@ -258,7 +258,22 @@ bool check(int success, const string &message) {
 	throw std::runtime_error(message + (last_error != 0 ? ": " + error_string(last_error) : ""));
 }
 
-void set_key_exchange_groups(SSL_CTX *ctx) {
+void set_key_exchange_groups(SSL_CTX *ctx, bool dtls) {
+#if RTC_NO_DTLS_LEGACY_KEY_EXCHANGE
+	if (dtls) {
+		int success = SSL_CTX_set1_groups_list(ctx, NO_LEGACY_DTLS_KEY_EXCHANGE_GROUPS);
+		for (const char *groups : NO_LEGACY_DTLS_KEY_EXCHANGE_GROUPS_FALLBACKS) {
+			if (success == 1)
+				break;
+			ERR_clear_error();
+			success = SSL_CTX_set1_groups_list(ctx, groups);
+		}
+		check(success, "Failed to set SSL groups");
+		return;
+	}
+#else
+	(void)dtls;
+#endif
 	int success = SSL_CTX_set1_groups_list(ctx, KEY_EXCHANGE_GROUPS);
 	for (const char *groups : KEY_EXCHANGE_GROUPS_FALLBACKS) {
 		if (success == 1)

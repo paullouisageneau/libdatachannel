@@ -55,7 +55,8 @@ struct Peer {
 	const char *groups;       // as a client, and as a server unless serverGroups is set
 	const char *serverGroups; // as a server, if different
 	bool serverPreference;    // whether the server's order wins over the client's in (D)TLS 1.2
-	bool p384Certificate = false; // whether its certificate uses P-384 rather than P-256
+	bool p384Certificate = false;     // whether its certificate uses P-384 rather than P-256
+	bool noLegacyKeyExchange = false; // whether it refuses legacy key exchange, see below
 };
 
 const Peer ChromePqc2 = {"Chrome preferring SecP384r1MLKEM1024",
@@ -79,6 +80,13 @@ const bool DefaultP384Certificate = false;
 #endif
 const Peer Libdatachannel = {"libdatachannel", rtc::openssl::KEY_EXCHANGE_GROUPS, nullptr, true,
                              DefaultP384Certificate};
+// libdatachannel built with NO_DTLS_LEGACY_KEY_EXCHANGE
+const Peer LibdatachannelNoLegacy = {"libdatachannel without legacy key exchange",
+                                     rtc::openssl::NO_LEGACY_DTLS_KEY_EXCHANGE_GROUPS,
+                                     nullptr,
+                                     true,
+                                     true,
+                                     true};
 const Peer LibdatachannelP256 = {"libdatachannel 0.25 (P-256 only)", "P-256", nullptr, false};
 // A client that supports X25519 but sends a key share for P-256 only
 const Peer P256First = {"P-256 first", "P-256:X25519:P-384", nullptr, false};
@@ -99,7 +107,7 @@ struct Case {
 	                     // nullptr if the handshake must fail
 };
 
-// Expected group of a handshake that must fail
+// Fails a handshake, as libdatachannel built with NO_DTLS_LEGACY_KEY_EXCHANGE does
 const char *const FAILS = nullptr;
 
 // libdatachannel 0.25 offers P-256 only, so in (D)TLS 1.2 it refuses a P-384 certificate, which
@@ -178,6 +186,29 @@ const Case Cases[] = {
     {P256First, Firefox, X25519, true, X25519},
     {P256First, FirefoxPqc, P256, false, X25519},
     {P256First, Safari, P256, false, P256},
+    // Without legacy key exchange, (D)TLS 1.3 must be post-quantum, and (D)TLS 1.2 must use P-384.
+    // P-256 is listed too, only so that peers' P-256 certificates are accepted in (D)TLS 1.2, as
+    // the groups restrict both certificates there. Servers that prefer P-256 over P-384 in (D)TLS
+    // 1.2, like Chrome and Firefox, are refused.
+    {LibdatachannelNoLegacy, ChromePqc2, MLKEM1024, false, FAILS},
+    {LibdatachannelNoLegacy, ChromePqc, MLKEM, false, FAILS},
+    {LibdatachannelNoLegacy, Chrome, FAILS, false, FAILS},
+    {LibdatachannelNoLegacy, Firefox, MLKEM, false, FAILS},
+    {LibdatachannelNoLegacy, FirefoxPqc, MLKEM, false, FAILS},
+    {LibdatachannelNoLegacy, Safari, FAILS, false, P384},
+    {LibdatachannelNoLegacy, Libdatachannel, MLKEM1024, false, P384},
+    {LibdatachannelNoLegacy, LibdatachannelNoLegacy, MLKEM1024, false, P384},
+    {LibdatachannelNoLegacy, LibdatachannelP256, FAILS, false, FAILS},
+    {LibdatachannelNoLegacy, P256First, FAILS, false, P384},
+    {ChromePqc2, LibdatachannelNoLegacy, MLKEM1024, false, P384},
+    {ChromePqc, LibdatachannelNoLegacy, MLKEM, false, P384},
+    {Chrome, LibdatachannelNoLegacy, FAILS, false, P384},
+    {Firefox, LibdatachannelNoLegacy, MLKEM, true, P384},
+    {FirefoxPqc, LibdatachannelNoLegacy, MLKEM, false, P384},
+    {Safari, LibdatachannelNoLegacy, FAILS, false, P384},
+    {Libdatachannel, LibdatachannelNoLegacy, MLKEM1024, false, P384},
+    {LibdatachannelP256, LibdatachannelNoLegacy, FAILS, false, FAILS},
+    {P256First, LibdatachannelNoLegacy, FAILS, false, P384},
 };
 
 // In (D)TLS 1.2, the client's groups also restrict the curve of the server's ECDSA certificate
@@ -190,7 +221,7 @@ struct CertificateCase {
 const CertificateCase CertificateCases[] = {
     {ChromePqc2, false},     {ChromePqc, false},         {Chrome, false},
     {Firefox, false},        {FirefoxPqc, false},        {Safari, false},
-    {Libdatachannel, false}, {LibdatachannelP256, true},
+    {Libdatachannel, false}, {LibdatachannelP256, true}, {LibdatachannelNoLegacy, false},
 };
 
 struct Protocol {
@@ -343,6 +374,12 @@ void runCase(const Case &c, const Protocol &protocol, const Credentials &p256,
 	setupEndpoint(server, c.server, false, protocol, c.server.p384Certificate ? p384 : p256);
 	bool completed = handshake(client, server);
 
+	// A peer without legacy key exchange refuses (D)TLS 1.3 without a post-quantum group, and
+	// (D)TLS 1.2 without P-384, as libdatachannel does
+	if (completed && (c.client.noLegacyKeyExchange || c.server.noLegacyKeyExchange) &&
+	    !rtc::openssl::uses_no_legacy_key_exchange(client.ssl))
+		completed = false;
+
 	const char *expectedGroup = protocol.is13 ? c.group13 : c.group12;
 	if (!expectedGroup) {
 		if (completed)
@@ -398,7 +435,7 @@ TestResult test_key_exchange_groups() {
 	// OpenSSL may be built without some groups, ML-KEM for instance, or lack them in FIPS mode
 	for (const Peer *peer :
 	     {&ChromePqc2, &ChromePqc, &Chrome, &Firefox, &FirefoxPqc, &Safari, &Libdatachannel,
-	      &LibdatachannelP256, &P256First}) {
+	      &LibdatachannelNoLegacy, &LibdatachannelP256, &P256First}) {
 		for (const char *groups : {peer->groups, peer->serverGroups}) {
 			if (!groups)
 				continue;

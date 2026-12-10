@@ -32,12 +32,27 @@ const char *const PRIORITIES =
     "-GROUP-ALL:+GROUP-SECP384R1:+GROUP-SECP256R1:+GROUP-X25519:"
     "-CIPHER-ALL:+AES-256-GCM:+AES-128-GCM:+CHACHA20-POLY1305:+AES-256-CCM:+AES-128-CCM:"
     "+AES-256-CBC:+AES-128-CBC:%SERVER_PRECEDENCE";
+
+// With RTC_NO_DTLS_LEGACY_KEY_EXCHANGE, DTLS key exchange uses P-384 only, as GnuTLS has no DTLS
+// 1.3. P-256 is listed after it only so that peers' P-256 certificates are accepted, as the groups
+// also restrict certificates in DTLS 1.2 (RFC 8422 Section 5.3); a handshake whose key exchange
+// does not use P-384 is refused.
+const char *const NO_LEGACY_DTLS_PRIORITIES =
+    "-GROUP-ALL:+GROUP-SECP384R1:+GROUP-SECP256R1:"
+    "-CIPHER-ALL:+AES-256-GCM:+AES-128-GCM:+CHACHA20-POLY1305:+AES-256-CCM:+AES-128-CCM:"
+    "%SERVER_PRECEDENCE";
+#elif RTC_NO_DTLS_LEGACY_KEY_EXCHANGE
+#error "RTC_NO_DTLS_LEGACY_KEY_EXCHANGE requires GnuTLS 3.6 or later"
 #endif
 
 // Appended last for DTLS, as with OpenSSL: AEAD cipher suites only, which drops the CBC ones,
 // and ECDHE key exchange only, so no static RSA, which has no forward secrecy, and no
 // finite-field DHE, whose parameters the server chooses
 const char *const DTLS_RESTRICTIONS = "-MAC-ALL:+AEAD:-RSA:-DHE-RSA:-DHE-DSS";
+
+#if RTC_NO_DTLS12
+#error "RTC_NO_DTLS12 requires DTLS 1.3, which only OpenSSL 4.1 or later supports"
+#endif
 
 bool check(int ret, const string &message = "GnuTLS error");
 
@@ -80,6 +95,21 @@ const uint16_t KEY_EXCHANGE_GROUPS[] = {
     MBEDTLS_SSL_IANA_TLS_GROUP_X25519,
     MBEDTLS_SSL_IANA_TLS_GROUP_NONE,
 };
+
+// With RTC_NO_DTLS_LEGACY_KEY_EXCHANGE, DTLS uses P-384 only, as Mbed TLS has no DTLS 1.3. Unlike
+// with OpenSSL and GnuTLS, P-256 is not listed for peers' certificates, since Mbed TLS cannot
+// report the negotiated group to refuse a P-256 key exchange. As a server, Mbed TLS still accepts
+// clients' P-256 certificates; as a client, it requires a server certificate using P-384.
+const uint16_t NO_LEGACY_DTLS_KEY_EXCHANGE_GROUPS[] = {
+    MBEDTLS_SSL_IANA_TLS_GROUP_SECP384R1,
+    MBEDTLS_SSL_IANA_TLS_GROUP_NONE,
+};
+#elif RTC_NO_DTLS_LEGACY_KEY_EXCHANGE
+#error "RTC_NO_DTLS_LEGACY_KEY_EXCHANGE requires Mbed TLS 3.1 or later"
+#endif
+
+#if RTC_NO_DTLS12
+#error "RTC_NO_DTLS12 requires DTLS 1.3, which only OpenSSL 4.1 or later supports"
 #endif
 
 void init();
@@ -157,6 +187,58 @@ const char *const KEY_EXCHANGE_GROUPS = "*SecP384r1MLKEM1024/*X25519MLKEM768/*P-
 const char *const KEY_EXCHANGE_GROUPS_FALLBACKS[] = {"*X25519MLKEM768/*P-384/P-256/X25519",
                                                      "P-384:P-256:X25519", "P-384:P-256"};
 
+// Key exchange groups for DTLS with RTC_NO_DTLS_LEGACY_KEY_EXCHANGE: in DTLS 1.3, only the
+// post-quantum groups SecP384r1MLKEM1024, MLKEM1024 (CNSA 2.0) and X25519MLKEM768, which Chrome and
+// Firefox offer; in DTLS 1.2, which has none, P-384 only (CNSA 1.0), so certificates use P-384 too.
+// P-384 and P-256 are listed last for DTLS 1.2. In DTLS 1.2, the groups also restrict the curves of
+// both certificates (RFC 8422 Section 5.3), so P-256 is listed only to accept peers' P-256
+// certificates, as browsers have. A handshake whose key exchange uses another group than P-384 in
+// DTLS 1.2, or than a post-quantum group in DTLS 1.3, is refused, see
+// uses_no_legacy_key_exchange(). Key shares are sent for SecP384r1MLKEM1024 and X25519MLKEM768.
+const char *const NO_LEGACY_DTLS_KEY_EXCHANGE_GROUPS =
+    "*SecP384r1MLKEM1024/MLKEM1024/*X25519MLKEM768/P-384/P-256";
+
+// Used if OpenSSL rejects NO_LEGACY_DTLS_KEY_EXCHANGE_GROUPS: versions before 3.5 lack the
+// post-quantum groups, and DTLS 1.3 too
+const char *const NO_LEGACY_DTLS_KEY_EXCHANGE_GROUPS_FALLBACKS[] = {"P-384:P-256"};
+
+#if OPENSSL_VERSION_NUMBER >= 0x30000000
+// Whether a key exchange group, as named by SSL_get0_group_name(), is post-quantum
+inline bool is_post_quantum_group(const char *name) {
+	const char *const groups[] = {"SecP384r1MLKEM1024", "MLKEM1024", "X25519MLKEM768"};
+	for (const char *group : groups)
+		if (name && OPENSSL_strcasecmp(name, group) == 0)
+			return true;
+
+	return false;
+}
+
+// Whether a completed handshake meets RTC_NO_DTLS_LEGACY_KEY_EXCHANGE: a post-quantum group in
+// (D)TLS 1.3, P-384 in (D)TLS 1.2
+inline bool uses_no_legacy_key_exchange(SSL *ssl) {
+	const int version = SSL_version(ssl);
+#ifdef DTLS1_3_VERSION
+	const bool is13 = version == TLS1_3_VERSION || version == DTLS1_3_VERSION;
+#else
+	const bool is13 = version == TLS1_3_VERSION;
+#endif
+	if (is13) {
+#if OPENSSL_VERSION_NUMBER >= 0x30200000
+		return is_post_quantum_group(SSL_get0_group_name(ssl));
+#else
+		return false; // no post-quantum groups before OpenSSL 3.5
+#endif
+	}
+	return SSL_get_negotiated_group(ssl) == NID_secp384r1;
+}
+#elif RTC_NO_DTLS_LEGACY_KEY_EXCHANGE
+#error "RTC_NO_DTLS_LEGACY_KEY_EXCHANGE requires OpenSSL 3.0 or later"
+#endif
+
+#if RTC_NO_DTLS12 && !defined(DTLS1_3_VERSION)
+#error "RTC_NO_DTLS12 requires DTLS 1.3, which only OpenSSL 4.1 or later supports"
+#endif
+
 void init();
 string error_string(unsigned long error);
 
@@ -165,8 +247,9 @@ bool check_error(int err, const string &message = "OpenSSL error",
                  const SSL *ssl = nullptr);
 
 // Sets KEY_EXCHANGE_GROUPS on ctx, or the first of KEY_EXCHANGE_GROUPS_FALLBACKS that OpenSSL
-// takes.
-void set_key_exchange_groups(SSL_CTX *ctx);
+// takes. For DTLS with RTC_NO_DTLS_LEGACY_KEY_EXCHANGE, sets NO_LEGACY_DTLS_KEY_EXCHANGE_GROUPS
+// instead.
+void set_key_exchange_groups(SSL_CTX *ctx, bool dtls = false);
 
 // Cipher suites, most preferred first, for the server preference that the transports set:
 // AES-256-GCM, then AES-128-GCM, then ChaCha20-Poly1305. CIPHERS_PREFIX leads the (D)TLS 1.2 cipher

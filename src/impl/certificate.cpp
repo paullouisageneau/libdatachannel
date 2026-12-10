@@ -31,7 +31,7 @@ bool use_p384(CertificateType type) {
 		// The certificate is created before the DTLS version is negotiated. In DTLS 1.2, its
 		// curve must also be in the peer's supported groups (RFC 8422 Section 5.3), so peers
 		// offering only P-256 would refuse P-384. Only builds with DTLS 1.3 default to P-384.
-#if defined(DTLS1_3_VERSION)
+#if RTC_NO_DTLS_LEGACY_KEY_EXCHANGE || defined(DTLS1_3_VERSION)
 		return true;
 #else
 		return false;
@@ -154,6 +154,30 @@ Certificate::Certificate(shared_ptr<gnutls_certificate_credentials_t> creds)
       mFingerprint(make_fingerprint(*mCredentials, CertificateFingerprint::Algorithm::Sha256)) {}
 
 gnutls_certificate_credentials_t Certificate::credentials() const { return *mCredentials; }
+
+bool Certificate::isRsa() const {
+	gnutls_x509_crt_t *crt_list = nullptr;
+	unsigned int crt_list_size = 0;
+	gnutls::check(gnutls_certificate_get_x509_crt(*mCredentials, 0, &crt_list, &crt_list_size));
+	if (crt_list_size == 0) {
+		gnutls_free(crt_list);
+		throw std::runtime_error("Certificate has no X.509 certificate");
+	}
+
+	// The first certificate is the leaf
+	int algo = gnutls_x509_crt_get_pk_algorithm(crt_list[0], nullptr);
+	for (unsigned int i = 0; i < crt_list_size; ++i)
+		gnutls_x509_crt_deinit(crt_list[i]);
+	gnutls_free(crt_list);
+
+	if (algo == GNUTLS_PK_RSA)
+		return true;
+#if GNUTLS_VERSION_NUMBER >= 0x030600
+	if (algo == GNUTLS_PK_RSA_PSS)
+		return true;
+#endif
+	return false;
+}
 
 string make_fingerprint(gnutls_certificate_credentials_t credentials,
                         CertificateFingerprint::Algorithm fingerprintAlgorithm) {
@@ -438,6 +462,20 @@ Certificate::credentials() const {
 	return {mCrt, mPk};
 }
 
+bool Certificate::isRsa() const {
+#if MBEDTLS_VERSION_MAJOR < 4
+	return mbedtls_pk_can_do(mPk.get(), MBEDTLS_PK_RSA) ||
+	       mbedtls_pk_can_do(mPk.get(), MBEDTLS_PK_RSASSA_PSS);
+#else
+	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+	mbedtls::check(mbedtls_pk_get_psa_attributes(mPk.get(), PSA_KEY_USAGE_SIGN_HASH, &attr),
+	               "Failed to get the certificate key type");
+	bool rsa = PSA_KEY_TYPE_IS_RSA(psa_get_key_type(&attr));
+	psa_reset_key_attributes(&attr);
+	return rsa;
+#endif
+}
+
 #else // OPENSSL
 
 #include <openssl/bn.h>
@@ -623,6 +661,15 @@ std::tuple<X509 *, EVP_PKEY *> Certificate::credentials() const {
 	return {mX509.get(), mPKey.get()};
 }
 
+bool Certificate::isRsa() const {
+	int id = EVP_PKEY_base_id(mPKey.get());
+#ifdef EVP_PKEY_RSA_PSS
+	if (id == EVP_PKEY_RSA_PSS)
+		return true;
+#endif
+	return id == EVP_PKEY_RSA;
+}
+
 std::vector<X509 *> Certificate::chain() const {
 	std::vector<X509 *> v;
 	v.reserve(mChain.size());
@@ -712,6 +759,15 @@ certificate_ptr FutureCertificate::get() const {
 }
 
 future_certificate_ptr make_certificate(CertificateType type) {
+#if RTC_NO_DTLS_LEGACY_KEY_EXCHANGE
+	// DTLS 1.2 key exchange uses P-384 only, so the certificate uses P-384 too
+	if (type == CertificateType::Rsa)
+		throw std::invalid_argument(
+		    "RSA certificates are not supported when built with NO_DTLS_LEGACY_KEY_EXCHANGE");
+	if (type == CertificateType::EcdsaP256)
+		throw std::invalid_argument(
+		    "P-256 certificates are not supported when built with NO_DTLS_LEGACY_KEY_EXCHANGE");
+#endif
 	auto state = std::make_shared<FutureCertificate::State>(
 	    [type, token = Init::Instance().token()]() -> certificate_ptr {
 		    try {
