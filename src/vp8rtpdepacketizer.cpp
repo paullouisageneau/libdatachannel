@@ -79,11 +79,12 @@ message_ptr VP8RtpDepacketizer::reassemble(message_buffer &buffer) {
 	bool continuousSequence = false;
 	for (const auto &packet : buffer) {
 		auto rtpHeader = reinterpret_cast<const rtc::RtpHeader *>(packet->data());
-		if (rtpHeader->seqNumber() < nextSeqNumber) {
+		int16_t seqDiff = int16_t(rtpHeader->seqNumber() - nextSeqNumber);
+		if (seqDiff < 0) {
 			// Skip
 			continue;
 		}
-		if (rtpHeader->seqNumber() > nextSeqNumber) {
+		if (seqDiff > 0) {
 			// Missing packet(s)
 			continuousSequence = false;
 		}

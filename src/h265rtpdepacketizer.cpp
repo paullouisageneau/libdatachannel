@@ -47,11 +47,12 @@ message_ptr H265RtpDepacketizer::reassemble(message_buffer &buffer) {
 	bool continuousFragments = false;
 	for (const auto &packet : buffer) {
 		auto rtpHeader = reinterpret_cast<const rtc::RtpHeader *>(packet->data());
-		if (rtpHeader->seqNumber() < nextSeqNumber) {
+		int16_t seqDiff = int16_t(rtpHeader->seqNumber() - nextSeqNumber);
+		if (seqDiff < 0) {
 			// Skip
 			continue;
 		}
-		if (rtpHeader->seqNumber() > nextSeqNumber) {
+		if (seqDiff > 0) {
 			// Missing packet(s)
 			continuousFragments = false;
 		}
@@ -93,6 +94,10 @@ message_ptr H265RtpDepacketizer::reassemble(message_buffer &buffer) {
 				continuousFragments = true;
 			}
 
+			// The start of the fragmented NAL unit was lost: the frame is incomplete
+			if (!continuousFragments)
+				return nullptr;
+
 			// RFC 7798: If an FU is lost, the receiver SHOULD discard all following fragmentation
 			// units in transmission order corresponding to the same fragmented NAL unit
 			if (continuousFragments) {
@@ -129,7 +134,7 @@ message_ptr H265RtpDepacketizer::reassemble(message_buffer &buffer) {
 					offset += naluSize;
 				}
 
-			} else if (nalUnitHeader.unitType() < 47) {
+			} else if (nalUnitHeader.unitType() <= 47) {
 				// RFC 7798: NAL units with NAL unit type values in the range of 0 to 47, inclusive,
 				// may be passed to the decoder.
 				addSeparator(frame);
@@ -142,6 +147,9 @@ message_ptr H265RtpDepacketizer::reassemble(message_buffer &buffer) {
 			}
 		}
 	}
+
+	if (frame.empty())
+		return nullptr;
 
 	return make_message(std::move(frame), createFrameInfo(timestamp, payloadType));
 }

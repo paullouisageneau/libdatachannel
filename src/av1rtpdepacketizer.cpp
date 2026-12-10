@@ -22,6 +22,9 @@ const auto yMask = byte(0b01000000);
 const auto wMask = byte(0b00110000);
 const auto wBitshift = 4;
 
+// AV1 allows LEB128 values of up to 8 bytes, including padded encodings
+const int maxLeb128Size = 8;
+
 const auto sevenLsbBitmask = byte(0b01111111);
 const auto msbBitmask = byte(0b10000000);
 
@@ -44,10 +47,10 @@ void appendObuWithSize(binary &frame, const byte *data, size_t size) {
 
 	if (hasSizeField) {
 		size_t offset = headerSize;
-		uint32_t existingSize = 0;
-		for (int i = 0; i < 4 && offset < size; i++) {
+		uint64_t existingSize = 0;
+		for (int i = 0; i < maxLeb128Size && offset < size; i++) {
 			byte b = data[offset++];
-			existingSize |= std::to_integer<uint32_t>(b & sevenLsbBitmask) << (i * 7);
+			existingSize |= std::to_integer<uint64_t>(b & sevenLsbBitmask) << (i * 7);
 			if ((b & msbBitmask) == byte(0))
 				break;
 		}
@@ -138,11 +141,11 @@ message_ptr AV1RtpDepacketizer::reassemble(message_buffer &buffer) {
 		// Extract OBU elements
 		std::vector<std::pair<const byte *, size_t>> elements;
 
-		auto parseLeb128 = [&](uint32_t &out) -> bool {
+		auto parseLeb128 = [&](uint64_t &out) -> bool {
 			out = 0;
-			for (int i = 0; i < 4 && offset < payloadSize; i++) {
+			for (int i = 0; i < maxLeb128Size && offset < payloadSize; i++) {
 				byte b = payload[offset++];
-				out |= std::to_integer<uint32_t>(b & sevenLsbBitmask) << (i * 7);
+				out |= std::to_integer<uint64_t>(b & sevenLsbBitmask) << (i * 7);
 				if ((b & msbBitmask) == byte(0))
 					return true;
 			}
@@ -152,10 +155,10 @@ message_ptr AV1RtpDepacketizer::reassemble(message_buffer &buffer) {
 		if (w == 0) {
 			// All elements have a LEB128 length prefix
 			while (offset < payloadSize) {
-				uint32_t elemLen = 0;
+				uint64_t elemLen = 0;
 				if (!parseLeb128(elemLen))
 					break;
-				if (offset + elemLen > payloadSize)
+				if (elemLen > payloadSize - offset)
 					break;
 				elements.emplace_back(payload + offset, elemLen);
 				offset += elemLen;
@@ -164,10 +167,10 @@ message_ptr AV1RtpDepacketizer::reassemble(message_buffer &buffer) {
 			// W elements: first W-1 have LEB128 length prefix, last uses remaining bytes
 			for (uint8_t i = 0; i < w && offset <= payloadSize; i++) {
 				if (i < w - 1) {
-					uint32_t elemLen = 0;
+					uint64_t elemLen = 0;
 					if (!parseLeb128(elemLen))
 						break;
-					if (offset + elemLen > payloadSize)
+					if (elemLen > payloadSize - offset)
 						break;
 					elements.emplace_back(payload + offset, elemLen);
 					offset += elemLen;
@@ -185,6 +188,10 @@ message_ptr AV1RtpDepacketizer::reassemble(message_buffer &buffer) {
 			bool isLast = (i == n - 1);
 
 			if (isFirst && zBit) {
+				// The start of the OBU was lost: the temporal unit is incomplete
+				if (pendingFragment.empty())
+					return nullptr;
+
 				// Continuation of pending OBU fragment
 				pendingFragment.insert(pendingFragment.end(), data, data + size);
 				if (!(isLast && yBit)) {
@@ -207,7 +214,8 @@ message_ptr AV1RtpDepacketizer::reassemble(message_buffer &buffer) {
 		}
 	}
 
-	if (frame.empty())
+	// The last OBU fragment never completed, or nothing was recoverable
+	if (!pendingFragment.empty() || frame.empty())
 		return nullptr;
 
 	return make_message(std::move(frame), createFrameInfo(timestamp, payloadType));

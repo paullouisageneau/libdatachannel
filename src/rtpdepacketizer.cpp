@@ -15,6 +15,31 @@
 
 namespace rtc {
 
+namespace {
+
+const RtpHeader *rtpHeader(const message_ptr &message) {
+	return reinterpret_cast<const RtpHeader *>(message->data());
+}
+
+// A frame is complete when its sequence numbers are contiguous and its last packet carries the
+// marker bit. Packets lost before the first one are detected by each depacketizer.
+template <typename Buffer> bool isComplete(const Buffer &buffer) {
+	if (buffer.empty())
+		return false;
+
+	uint16_t expectedSeqNumber = rtpHeader(*buffer.begin())->seqNumber();
+	for (const auto &message : buffer) {
+		if (rtpHeader(message)->seqNumber() != expectedSeqNumber)
+			return false; // missing packet(s)
+
+		expectedSeqNumber = uint16_t(expectedSeqNumber + 1);
+	}
+
+	return rtpHeader(*buffer.rbegin())->marker();
+}
+
+} // namespace
+
 RtpDepacketizer::RtpDepacketizer() : mClockRate(0) {}
 
 RtpDepacketizer::RtpDepacketizer(uint32_t clockRate) : mClockRate(clockRate) {}
@@ -43,7 +68,15 @@ void RtpDepacketizer::incoming(message_vector &messages,
 		if (message->size() < totalHeaderSize)
 			continue; // truncated header
 
-		result.push_back(make_message(message->begin() + totalHeaderSize, message->end(),
+		size_t paddingSize = 0;
+		if (header->padding())
+			paddingSize = std::to_integer<uint8_t>(message->back());
+
+		if (message->size() < totalHeaderSize + paddingSize)
+			continue; // invalid padding
+
+		result.push_back(make_message(message->begin() + totalHeaderSize,
+		                              message->end() - paddingSize,
 		                              createFrameInfo(header->timestamp(), header->payloadType())));
 	}
 
@@ -85,25 +118,33 @@ void VideoRtpDepacketizer::incoming(message_vector &messages,
 		if (!mBuffer.empty()) {
 			auto first = *mBuffer.begin();
 			auto firstHeader = reinterpret_cast<const RtpHeader *>(first->data());
-			if (firstHeader->timestamp() != header->timestamp()) {
-				if (auto frame = reassemble(mBuffer))
-					result.push_back(frame);
-
-				mBuffer.clear();
-			}
+			if (firstHeader->timestamp() != header->timestamp())
+				flush(result);
 		}
 
 		mBuffer.insert(std::move(message));
 
-		if (header->marker()) {
-			if (auto frame = reassemble(mBuffer))
-				result.push_back(std::move(frame));
-
-			mBuffer.clear();
-		}
+		if (header->marker())
+			flush(result);
 	};
 
 	messages.swap(result);
+}
+
+void VideoRtpDepacketizer::flush(message_vector &result) {
+	if (!isComplete(mBuffer)) {
+		PLOG_VERBOSE << "Dropping incomplete video frame";
+	} else {
+		try {
+			if (auto frame = reassemble(mBuffer))
+				result.push_back(std::move(frame));
+		} catch (const std::exception &e) {
+			// A malformed packet must not stop the stream: drop the frame and go on
+			PLOG_WARNING << "Dropping malformed video frame: " << e.what();
+		}
+	}
+
+	mBuffer.clear();
 }
 
 bool VideoRtpDepacketizer::sequence_cmp::operator()(message_ptr a, message_ptr b) const {

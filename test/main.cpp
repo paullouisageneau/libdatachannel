@@ -49,6 +49,18 @@ TestResult test_rtcp_app_multiple_in_compound();
 TestResult test_rtcp_app_integration();
 TestResult test_track_frame_order();
 TestResult test_datachannel_message_order();
+TestResult test_depacketizer_loss_vp8();
+TestResult test_depacketizer_loss_vp9();
+TestResult test_depacketizer_loss_av1();
+TestResult test_depacketizer_loss_h264();
+TestResult test_depacketizer_loss_h265();
+TestResult test_depacketizer_loss_opus();
+TestResult test_depacketizer_malformed_vp8();
+TestResult test_depacketizer_malformed_vp9();
+TestResult test_depacketizer_malformed_av1();
+TestResult test_depacketizer_malformed_h264();
+TestResult test_depacketizer_malformed_h265();
+TestResult test_depacketizer_malformed_opus();
 TestResult test_capi_connectivity();
 TestResult test_capi_track();
 TestResult test_websocket();
@@ -120,6 +132,18 @@ static const vector<Test> tests = {
     Test("RTCP APP integration", test_rtcp_app_integration),
     Test("Track frame delivery order", test_track_frame_order),
     Test("DataChannel message delivery order", test_datachannel_message_order),
+    Test("VP8 depacketizer under packet loss", test_depacketizer_loss_vp8),
+    Test("VP9 depacketizer under packet loss", test_depacketizer_loss_vp9),
+    Test("AV1 depacketizer under packet loss", test_depacketizer_loss_av1),
+    Test("H264 depacketizer under packet loss", test_depacketizer_loss_h264),
+    Test("H265 depacketizer under packet loss", test_depacketizer_loss_h265),
+    Test("Opus depacketizer under packet loss", test_depacketizer_loss_opus),
+    Test("VP8 depacketizer with malformed packets", test_depacketizer_malformed_vp8),
+    Test("VP9 depacketizer with malformed packets", test_depacketizer_malformed_vp9),
+    Test("AV1 depacketizer with malformed packets", test_depacketizer_malformed_av1),
+    Test("H264 depacketizer with malformed packets", test_depacketizer_malformed_h264),
+    Test("H265 depacketizer with malformed packets", test_depacketizer_malformed_h265),
+    Test("Opus depacketizer with malformed packets", test_depacketizer_malformed_opus),
 #endif
 #if RTC_ENABLE_WEBSOCKET
     // TODO: Temporarily disabled as the echo service is unreliable
