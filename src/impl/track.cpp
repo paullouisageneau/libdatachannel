@@ -241,6 +241,7 @@ void Track::flushPendingMessages() {
 	if (!mOpenTriggered)
 		return;
 
+	std::lock_guard lock(mFlushMutex);
 	while (messageCallback || frameCallback) {
 		auto next = mRecvQueue.pop();
 		if (!next)

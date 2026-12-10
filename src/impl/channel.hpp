@@ -14,6 +14,7 @@
 
 #include <atomic>
 #include <functional>
+#include <mutex>
 
 namespace rtc::impl {
 
@@ -45,6 +46,9 @@ struct Channel {
 
 protected:
 	std::atomic<bool> mOpenTriggered = false;
+
+	// Held across receive + callback so delivery order equals queue order
+	std::recursive_mutex mFlushMutex;
 };
 
 } // namespace rtc::impl
