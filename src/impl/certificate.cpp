@@ -19,6 +19,44 @@
 
 namespace rtc::impl {
 
+namespace {
+
+// Whether an ECDSA certificate of this type uses P-384 with SHA-384, otherwise P-256 with SHA-256
+bool use_p384(CertificateType type) {
+	switch (type) {
+	case CertificateType::EcdsaP384:
+		return true;
+	case CertificateType::Default:
+	case CertificateType::Ecdsa:
+		// The certificate is created before the DTLS version is negotiated. In DTLS 1.2, its
+		// curve must also be in the peer's supported groups (RFC 8422 Section 5.3), so peers
+		// offering only P-256 would refuse P-384. Only builds with DTLS 1.3 default to P-384.
+#if defined(DTLS1_3_VERSION)
+		return true;
+#else
+		return false;
+#endif
+	default:
+		return false;
+	}
+}
+
+const char *describe(CertificateType type, bool p384) {
+	switch (type) {
+	case CertificateType::Rsa:
+		return "RSA";
+	case CertificateType::Default:
+	case CertificateType::Ecdsa:
+	case CertificateType::EcdsaP256:
+	case CertificateType::EcdsaP384:
+		return p384 ? "ECDSA P-384" : "ECDSA P-256";
+	default:
+		return "unknown type";
+	}
+}
+
+} // namespace
+
 #if USE_GNUTLS
 
 Certificate Certificate::FromString(string crt_pem, string key_pem) {
@@ -50,7 +88,8 @@ Certificate Certificate::FromFile(const string &crt_pem_file, const string &key_
 }
 
 Certificate Certificate::Generate(CertificateType type, const string &commonName) {
-	PLOG_DEBUG << "Generating certificate (GnuTLS)";
+	const bool p384 = use_p384(type);
+	PLOG_DEBUG << "Generating certificate (GnuTLS): " << describe(type, p384);
 
 	using namespace gnutls;
 	unique_ptr<gnutls_x509_crt_t, decltype(&free_crt)> crt(new_crt(), free_crt);
@@ -62,11 +101,13 @@ Certificate Certificate::Generate(CertificateType type, const string &commonName
 	// cipher suite and the P-256 curve
 	// See https://www.rfc-editor.org/rfc/rfc8827.html#section-6.5
 	case CertificateType::Default:
-	case CertificateType::Ecdsa: {
+	case CertificateType::Ecdsa:
+	case CertificateType::EcdsaP256:
+	case CertificateType::EcdsaP384: {
+		const auto curve = p384 ? GNUTLS_ECC_CURVE_SECP384R1 : GNUTLS_ECC_CURVE_SECP256R1;
 		gnutls::check(gnutls_x509_privkey_generate(*privkey, GNUTLS_PK_ECDSA,
-		                                           GNUTLS_CURVE_TO_BITS(GNUTLS_ECC_CURVE_SECP256R1),
-		                                           0),
-		              "Unable to generate ECDSA P-256 key pair");
+		                                           GNUTLS_CURVE_TO_BITS(curve), 0),
+		              "Unable to generate ECDSA key pair");
 		break;
 	}
 	case CertificateType::Rsa: {
@@ -93,7 +134,8 @@ Certificate Certificate::Generate(CertificateType type, const string &commonName
 	gnutls_rnd(GNUTLS_RND_NONCE, serial, serialSize);
 	gnutls_x509_crt_set_serial(*crt, serial, serialSize);
 
-	gnutls::check(gnutls_x509_crt_sign2(*crt, *crt, *privkey, GNUTLS_DIG_SHA256, 0),
+	gnutls::check(gnutls_x509_crt_sign2(*crt, *crt, *privkey,
+	                                    p384 ? GNUTLS_DIG_SHA384 : GNUTLS_DIG_SHA256, 0),
 	              "Unable to auto-sign certificate");
 
 	return Certificate(*crt, *privkey);
@@ -274,7 +316,8 @@ Certificate Certificate::FromFile(const string &crt_pem_file, const string &key_
 }
 
 Certificate Certificate::Generate(CertificateType type, const string &commonName) {
-	PLOG_DEBUG << "Generating certificate (MbedTLS)";
+	const bool p384 = use_p384(type);
+	PLOG_DEBUG << "Generating certificate (MbedTLS): " << describe(type, p384);
 
 	mbedtls_x509write_cert wcrt;
 	auto crt = mbedtls::new_x509_crt();
@@ -289,13 +332,16 @@ Certificate Certificate::Generate(CertificateType type, const string &commonName
 		// TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 cipher suite and the P-256 curve
 		// See https://www.rfc-editor.org/rfc/rfc8827.html#section-6.5
 		case CertificateType::Default:
-		case CertificateType::Ecdsa: {
+		case CertificateType::Ecdsa:
+		case CertificateType::EcdsaP256:
+		case CertificateType::EcdsaP384: {
+			const size_t ecdsaBits = p384 ? 384 : 256;
 			int ret = mbedtls::safe_psa([&] {
 				psa_key_id_t slot = PSA_KEY_ID_NULL;
 				psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
 				psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
 				psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_EXPORT | PSA_KEY_USAGE_COPY);
-				psa_set_key_bits(&attr, 256);
+				psa_set_key_bits(&attr, ecdsaBits);
 				int ret = psa_generate_key(&attr, &slot);
 				if (ret) {
 					psa_destroy_key(slot);
@@ -305,7 +351,7 @@ Certificate Certificate::Generate(CertificateType type, const string &commonName
 				psa_destroy_key(slot);
 				return ret;
 			});
-			mbedtls::check(ret, "Unable to generate ECDSA P-256 key pair");
+			mbedtls::check(ret, "Unable to generate ECDSA key pair");
 			break;
 		}
 		case CertificateType::Rsa: {
@@ -357,7 +403,7 @@ Certificate Certificate::Generate(CertificateType type, const string &commonName
 		mbedtls_x509write_crt_set_version(&wcrt, MBEDTLS_X509_CRT_VERSION_3);
 		mbedtls_x509write_crt_set_subject_key(&wcrt, pk.get());
 		mbedtls_x509write_crt_set_issuer_key(&wcrt, pk.get());
-		mbedtls_x509write_crt_set_md_alg(&wcrt, MBEDTLS_MD_SHA256);
+		mbedtls_x509write_crt_set_md_alg(&wcrt, p384 ? MBEDTLS_MD_SHA384 : MBEDTLS_MD_SHA256);
 
 		const size_t certificateBufferSize = 4096;
 		unsigned char certificateBuffer[certificateBufferSize];
@@ -471,7 +517,8 @@ Certificate Certificate::FromFile(const string &crt_pem_file, const string &key_
 }
 
 Certificate Certificate::Generate(CertificateType type, const string &commonName) {
-	PLOG_DEBUG << "Generating certificate (OpenSSL)";
+	const bool p384 = use_p384(type);
+	PLOG_DEBUG << "Generating certificate (OpenSSL): " << describe(type, p384);
 
 	shared_ptr<X509> x509(X509_new(), X509_free);
 	unique_ptr<BIGNUM, decltype(&BN_free)> serial_number(BN_new(), BN_free);
@@ -486,22 +533,26 @@ Certificate Certificate::Generate(CertificateType type, const string &commonName
 	// cipher suite and the P-256 curve
 	// See https://www.rfc-editor.org/rfc/rfc8827.html#section-6.5
 	case CertificateType::Default:
-	case CertificateType::Ecdsa: {
-		PLOG_VERBOSE << "Generating ECDSA P-256 key pair";
+	case CertificateType::Ecdsa:
+	case CertificateType::EcdsaP256:
+	case CertificateType::EcdsaP384: {
+		PLOG_VERBOSE << "Generating ECDSA " << (p384 ? "P-384" : "P-256") << " key pair";
 #if OPENSSL_VERSION_NUMBER >= 0x30000000
-		pkey = shared_ptr<EVP_PKEY>(EVP_EC_gen("prime256v1"), EVP_PKEY_free);
+		const char *curveName = p384 ? "secp384r1" : "prime256v1";
+		pkey = shared_ptr<EVP_PKEY>(EVP_EC_gen(curveName), EVP_PKEY_free);
 		if (!pkey)
-			throw std::runtime_error("Unable to generate ECDSA P-256 key pair");
+			throw std::runtime_error("Unable to generate ECDSA key pair");
 #else
+		const int curveNid = p384 ? NID_secp384r1 : NID_X9_62_prime256v1;
 		pkey = shared_ptr<EVP_PKEY>(EVP_PKEY_new(), EVP_PKEY_free);
-		unique_ptr<EC_KEY, decltype(&EC_KEY_free)> ecc(
-		    EC_KEY_new_by_curve_name(NID_X9_62_prime256v1), EC_KEY_free);
+		unique_ptr<EC_KEY, decltype(&EC_KEY_free)> ecc(EC_KEY_new_by_curve_name(curveNid),
+		                                               EC_KEY_free);
 		if (!pkey || !ecc)
-			throw std::runtime_error("Unable to allocate structure for ECDSA P-256 key pair");
+			throw std::runtime_error("Unable to allocate structure for ECDSA key pair");
 
 		EC_KEY_set_asn1_flag(ecc.get(), OPENSSL_EC_NAMED_CURVE); // Set ASN1 OID
 		if (!EC_KEY_generate_key(ecc.get()) || !EVP_PKEY_assign_EC_KEY(pkey.get(), ecc.get()))
-			throw std::runtime_error("Unable to generate ECDSA P-256 key pair");
+			throw std::runtime_error("Unable to generate ECDSA key pair");
 
 		ecc.release(); // the key will be freed when pkey is freed
 #endif
@@ -557,7 +608,7 @@ Certificate Certificate::Generate(CertificateType type, const string &commonName
 	if (!X509_set_pubkey(x509.get(), pkey.get()))
 		throw std::runtime_error("Unable to set certificate public key");
 
-	if (!X509_sign(x509.get(), pkey.get(), EVP_sha256()))
+	if (!X509_sign(x509.get(), pkey.get(), p384 ? EVP_sha384() : EVP_sha256()))
 		throw std::runtime_error("Unable to auto-sign certificate");
 
 	return {x509, pkey};

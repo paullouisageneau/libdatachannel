@@ -71,7 +71,14 @@ const Peer FirefoxPqc = {"Firefox sending an ML-KEM key share",
                          "*X25519MLKEM768:*X25519:P-256:P-384:ffdhe2048:ffdhe3072",
                          "X25519MLKEM768:X25519:P-256/P-384/ffdhe2048/ffdhe3072", true};
 const Peer Safari = {"Safari", "*X25519:P-256:P-384", "X25519:P-256:P-384", false};
-const Peer Libdatachannel = {"libdatachannel", rtc::openssl::KEY_EXCHANGE_GROUPS, nullptr, true};
+// With DTLS 1.3 support, libdatachannel generates a P-384 certificate by default
+#ifdef DTLS1_3_VERSION
+const bool DefaultP384Certificate = true;
+#else
+const bool DefaultP384Certificate = false;
+#endif
+const Peer Libdatachannel = {"libdatachannel", rtc::openssl::KEY_EXCHANGE_GROUPS, nullptr, true,
+                             DefaultP384Certificate};
 const Peer LibdatachannelP256 = {"libdatachannel 0.25 (P-256 only)", "P-256", nullptr, false};
 // A client that supports X25519 but sends a key share for P-256 only
 const Peer P256First = {"P-256 first", "P-256:X25519:P-384", nullptr, false};
@@ -91,6 +98,13 @@ struct Case {
 	const char *group12; // negotiated group in (D)TLS 1.2, which has no post-quantum groups, or
 	                     // nullptr if the handshake must fail
 };
+
+// Expected group of a handshake that must fail
+const char *const FAILS = nullptr;
+
+// libdatachannel 0.25 offers P-256 only, so in (D)TLS 1.2 it refuses a P-384 certificate, which
+// libdatachannel generates by default with DTLS 1.3 support
+const char *const P256_UNLESS_P384_CERTIFICATE = DefaultP384Certificate ? FAILS : P256;
 
 const Case Cases[] = {
     {ChromePqc2, ChromePqc2, MLKEM1024, false, X25519},
@@ -148,14 +162,14 @@ const Case Cases[] = {
     {Libdatachannel, FirefoxPqc, MLKEM, false, X25519},
     {Libdatachannel, Safari, P384, false, P384},
     {Libdatachannel, Libdatachannel, MLKEM1024, false, P384},
-    {Libdatachannel, LibdatachannelP256, P256, true, P256},
+    {Libdatachannel, LibdatachannelP256, P256, true, P256_UNLESS_P384_CERTIFICATE},
     {LibdatachannelP256, ChromePqc2, P256, false, P256},
     {LibdatachannelP256, ChromePqc, P256, false, P256},
     {LibdatachannelP256, Chrome, P256, false, P256},
     {LibdatachannelP256, Firefox, P256, false, P256},
     {LibdatachannelP256, FirefoxPqc, P256, false, P256},
     {LibdatachannelP256, Safari, P256, false, P256},
-    {LibdatachannelP256, Libdatachannel, P256, false, P256},
+    {LibdatachannelP256, Libdatachannel, P256, false, P256_UNLESS_P384_CERTIFICATE},
     {LibdatachannelP256, LibdatachannelP256, P256, false, P256},
     // libdatachannel asks for P-384 and Chrome for X25519
     {P256First, Libdatachannel, P384, true, P384},
