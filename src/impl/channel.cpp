@@ -65,6 +65,7 @@ void Channel::flushPendingMessages() {
 	if (!mOpenTriggered)
 		return;
 
+	std::lock_guard lock(mFlushMutex);
 	while (messageCallback) {
 		auto next = receive();
 		if (!next)
