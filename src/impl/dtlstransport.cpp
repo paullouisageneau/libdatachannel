@@ -68,6 +68,10 @@ DtlsTransport::DtlsTransport(shared_ptr<IceTransport> lower, certificate_ptr cer
 
 	unsigned int flags =
 	    GNUTLS_DATAGRAM | GNUTLS_NONBLOCK | (mIsClient ? GNUTLS_CLIENT : GNUTLS_SERVER);
+#ifdef GNUTLS_NO_TICKETS
+	// In WebRTC, DTLS sessions are never resumed, so don't use session tickets
+	flags |= GNUTLS_NO_TICKETS;
+#endif
 	gnutls::check(gnutls_init(&mSession, flags));
 
 	try {
@@ -418,6 +422,11 @@ DtlsTransport::DtlsTransport(shared_ptr<IceTransport> lower, certificate_ptr cer
 
 		mbedtls_ssl_conf_dtls_cookies(&mConf, NULL, NULL, NULL);
 		mbedtls_ssl_conf_dtls_srtp_protection_profiles(&mConf, srtpSupportedProtectionProfiles);
+#if defined(MBEDTLS_SSL_SESSION_TICKETS) && defined(MBEDTLS_SSL_CLI_C)
+		// In WebRTC, DTLS sessions are never resumed, so don't use session tickets (the server
+		// never issues any)
+		mbedtls_ssl_conf_session_tickets(&mConf, MBEDTLS_SSL_SESSION_TICKETS_DISABLED);
+#endif
 
 		mbedtls::check(mbedtls_ssl_setup(&mSsl, &mConf));
 
@@ -764,8 +773,11 @@ DtlsTransport::DtlsTransport(shared_ptr<IceTransport> lower, certificate_ptr cer
 		// See https://www.rfc-editor.org/rfc/rfc8261.html#section-5
 		// RFC 8827: Implementations MUST NOT implement DTLS renegotiation
 		// See https://www.rfc-editor.org/rfc/rfc8827.html#section-6.5
+		// In WebRTC, DTLS sessions are never resumed, so don't use session tickets or the session
+		// cache, which would only enlarge the handshake
 		SSL_CTX_set_options(mCtx, SSL_OP_NO_SSLv3 | SSL_OP_NO_COMPRESSION | SSL_OP_NO_QUERY_MTU |
-		                              SSL_OP_NO_RENEGOTIATION);
+		                              SSL_OP_NO_RENEGOTIATION | SSL_OP_NO_TICKET);
+		SSL_CTX_set_session_cache_mode(mCtx, SSL_SESS_CACHE_OFF);
 
 		SSL_CTX_set_min_proto_version(mCtx, DTLS1_VERSION);
 		SSL_CTX_set_read_ahead(mCtx, 1);
