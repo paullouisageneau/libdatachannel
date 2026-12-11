@@ -17,25 +17,23 @@ namespace rtc {
 
 namespace {
 
-const RtpHeader *rtpHeader(const message_ptr &message) {
-	return reinterpret_cast<const RtpHeader *>(message->data());
-}
-
 // A frame is complete when its sequence numbers are contiguous and its last packet carries the
-// marker bit. Packets lost before the first one are detected by each depacketizer.
+// marker bit. Packets lost before the first one should be detected by each depacketizer.
 template <typename Buffer> bool isComplete(const Buffer &buffer) {
 	if (buffer.empty())
 		return false;
 
-	uint16_t expectedSeqNumber = rtpHeader(*buffer.begin())->seqNumber();
+	uint16_t expectedSeqNumber =
+	    reinterpret_cast<const RtpHeader *>((*buffer.begin())->data())->seqNumber();
 	for (const auto &message : buffer) {
-		if (rtpHeader(message)->seqNumber() != expectedSeqNumber)
+		auto rtpHeader = reinterpret_cast<const RtpHeader *>(message->data());
+		if (rtpHeader->seqNumber() != expectedSeqNumber)
 			return false; // missing packet(s)
 
 		expectedSeqNumber = uint16_t(expectedSeqNumber + 1);
 	}
 
-	return rtpHeader(*buffer.rbegin())->marker();
+	return reinterpret_cast<const RtpHeader *>((*buffer.rbegin())->data())->marker();
 }
 
 } // namespace

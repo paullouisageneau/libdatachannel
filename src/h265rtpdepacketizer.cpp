@@ -92,11 +92,10 @@ message_ptr H265RtpDepacketizer::reassemble(message_buffer &buffer) {
 				frame.emplace_back(byte(nalUnitHeader._first));
 				frame.emplace_back(byte(nalUnitHeader._second));
 				continuousFragments = true;
-			}
-
-			// The start of the fragmented NAL unit was lost: the frame is incomplete
-			if (!continuousFragments)
+			} else if (frame.empty()) {
+				// The start of the frame is missing
 				return nullptr;
+			}
 
 			// RFC 7798: If an FU is lost, the receiver SHOULD discard all following fragmentation
 			// units in transmission order corresponding to the same fragmented NAL unit

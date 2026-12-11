@@ -84,11 +84,10 @@ message_ptr H264RtpDepacketizer::reassemble(message_buffer &buffer) {
 				addSeparator(frame);
 				frame.emplace_back(byte(nalUnitHeader.idc() | nalUnitFragmentHeader.unitType()));
 				continuousFragments = true;
-			}
-
-			// The start of the fragmented NAL unit was lost: the frame is incomplete
-			if (!continuousFragments)
+			} else if (frame.empty()) {
+				// The start of the frame is missing
 				return nullptr;
+			}
 
 			// RFC 6184: If a fragmentation unit is lost, the receiver SHOULD discard all following
 			// fragmentation units in transmission order corresponding to the same fragmented NAL
