@@ -68,15 +68,27 @@ DtlsTransport::DtlsTransport(shared_ptr<IceTransport> lower, certificate_ptr cer
 
 	unsigned int flags =
 	    GNUTLS_DATAGRAM | GNUTLS_NONBLOCK | (mIsClient ? GNUTLS_CLIENT : GNUTLS_SERVER);
+#ifdef GNUTLS_NO_TICKETS
+	// In WebRTC, DTLS sessions are never resumed, so don't use session tickets
+	flags |= GNUTLS_NO_TICKETS;
+#endif
 	gnutls::check(gnutls_init(&mSession, flags));
 
 	try {
 		// RFC 8261: SCTP performs segmentation and reassembly based on the path MTU.
 		// Therefore, the DTLS layer MUST NOT use any compression algorithm.
 		// See https://www.rfc-editor.org/rfc/rfc8261.html#section-5
-		const char *priorities = "SECURE128:-VERS-SSL3.0:-ARCFOUR-128:-COMP-ALL:+COMP-NULL";
+		string priorities = "SECURE128:-VERS-SSL3.0:-ARCFOUR-128:-COMP-ALL:+COMP-NULL";
+#if GNUTLS_VERSION_NUMBER >= 0x030600
+#if RTC_NO_DTLS_LEGACY_KEY_EXCHANGE
+		priorities += string(":") + gnutls::NO_LEGACY_DTLS_PRIORITIES;
+#else
+		priorities += string(":") + gnutls::PRIORITIES;
+#endif
+#endif
+		priorities += string(":") + gnutls::DTLS_RESTRICTIONS;
 		const char *err_pos = NULL;
-		gnutls::check(gnutls_priority_set_direct(mSession, priorities, &err_pos),
+		gnutls::check(gnutls_priority_set_direct(mSession, priorities.c_str(), &err_pos),
 		              "Failed to set TLS priorities");
 
 		// RFC 8827: The DTLS-SRTP protection profile SRTP_AES128_CM_HMAC_SHA1_80 MUST be supported
@@ -227,7 +239,21 @@ void DtlsTransport::doRecv() {
 			// See https://www.rfc-editor.org/rfc/rfc8261.html#section-5
 			gnutls_dtls_set_mtu(mSession, bufferSize + 1);
 
-			PLOG_INFO << "DTLS handshake finished";
+			string negotiated = gnutls_protocol_get_name(gnutls_protocol_get_version(mSession));
+#if GNUTLS_VERSION_NUMBER >= 0x030600
+			if (const char *group = gnutls_group_get_name(gnutls_group_get(mSession)))
+				negotiated += string(", ") + group;
+#endif
+			if (const char *suite = gnutls_cipher_suite_get_name(
+			        gnutls_kx_get(mSession), gnutls_cipher_get(mSession), gnutls_mac_get(mSession)))
+				negotiated += string(", ") + suite;
+			PLOG_INFO << "DTLS handshake finished (" << negotiated << ")";
+#if RTC_NO_DTLS_LEGACY_KEY_EXCHANGE
+			// P-256 is only offered for peers' certificates, key exchange must use P-384
+			if (gnutls_group_get(mSession) != GNUTLS_GROUP_SECP384R1)
+				throw std::runtime_error(
+				    "DTLS handshake did not use an allowed key exchange group");
+#endif
 			changeState(State::Connected);
 			postHandshake();
 		}
@@ -418,6 +444,19 @@ DtlsTransport::DtlsTransport(shared_ptr<IceTransport> lower, certificate_ptr cer
 
 		mbedtls_ssl_conf_dtls_cookies(&mConf, NULL, NULL, NULL);
 		mbedtls_ssl_conf_dtls_srtp_protection_profiles(&mConf, srtpSupportedProtectionProfiles);
+#if MBEDTLS_VERSION_NUMBER >= 0x03010000
+#if RTC_NO_DTLS_LEGACY_KEY_EXCHANGE
+		mbedtls_ssl_conf_groups(&mConf, mbedtls::NO_LEGACY_DTLS_KEY_EXCHANGE_GROUPS);
+#else
+		mbedtls_ssl_conf_groups(&mConf, mbedtls::KEY_EXCHANGE_GROUPS);
+#endif
+#endif
+		mbedtls_ssl_conf_ciphersuites(&mConf, mbedtls::cipher_suites(true));
+#if defined(MBEDTLS_SSL_SESSION_TICKETS) && defined(MBEDTLS_SSL_CLI_C)
+		// In WebRTC, DTLS sessions are never resumed, so don't use session tickets (the server
+		// never issues any)
+		mbedtls_ssl_conf_session_tickets(&mConf, MBEDTLS_SSL_SESSION_TICKETS_DISABLED);
+#endif
 
 		mbedtls::check(mbedtls_ssl_setup(&mSsl, &mConf));
 
@@ -566,7 +605,8 @@ void DtlsTransport::doRecv() {
 						mbedtls_ssl_set_mtu(&mSsl, static_cast<unsigned int>(bufferSize + 1));
 					}
 
-					PLOG_INFO << "DTLS handshake finished";
+					PLOG_INFO << "DTLS handshake finished (" << mbedtls_ssl_get_version(&mSsl)
+					          << ", " << mbedtls_ssl_get_ciphersuite(&mSsl) << ")";
 					changeState(State::Connected);
 					postHandshake();
 					break;
@@ -764,10 +804,20 @@ DtlsTransport::DtlsTransport(shared_ptr<IceTransport> lower, certificate_ptr cer
 		// See https://www.rfc-editor.org/rfc/rfc8261.html#section-5
 		// RFC 8827: Implementations MUST NOT implement DTLS renegotiation
 		// See https://www.rfc-editor.org/rfc/rfc8827.html#section-6.5
+		// In WebRTC, DTLS sessions are never resumed, so don't use session tickets or the session
+		// cache, which would only enlarge the handshake
+		// As a server, prefer our own order of key exchange groups and ciphers, see
+		// openssl::KEY_EXCHANGE_GROUPS
 		SSL_CTX_set_options(mCtx, SSL_OP_NO_SSLv3 | SSL_OP_NO_COMPRESSION | SSL_OP_NO_QUERY_MTU |
-		                              SSL_OP_NO_RENEGOTIATION);
+		                              SSL_OP_NO_RENEGOTIATION | SSL_OP_NO_TICKET |
+		                              SSL_OP_CIPHER_SERVER_PREFERENCE);
+		SSL_CTX_set_session_cache_mode(mCtx, SSL_SESS_CACHE_OFF);
 
+#if RTC_NO_DTLS12
+		SSL_CTX_set_min_proto_version(mCtx, DTLS1_3_VERSION);
+#else
 		SSL_CTX_set_min_proto_version(mCtx, DTLS1_VERSION);
+#endif
 		SSL_CTX_set_read_ahead(mCtx, 1);
 		SSL_CTX_set_quiet_shutdown(mCtx, 0); // send the close_notify alert
 		SSL_CTX_set_info_callback(mCtx, InfoCallback);
@@ -776,11 +826,22 @@ DtlsTransport::DtlsTransport(shared_ptr<IceTransport> lower, certificate_ptr cer
 		                   CertificateCallback);
 		SSL_CTX_set_verify_depth(mCtx, 1);
 
-		openssl::check(SSL_CTX_set_cipher_list(mCtx, "ALL:!SHA256:!SHA384:!aPSK:!ECDSA+SHA1:!ADH:!LOW:!EXP:!MD5:!3DES:!SSLv3:!TLSv1"),
+		// AEAD cipher suites with ECDHE key exchange only: no static RSA (kRSA), which has no
+		// forward secrecy, and no finite-field DHE (kDHE), whose parameters the server chooses.
+		// !SHA1 is needed from OpenSSL 4.0, where SSLv3 no longer matches the CBC suites with
+		// SHA-1.
+		const string ciphers = string(openssl::CIPHERS_PREFIX) +
+		                       "ALL:!kRSA:!kDHE:!SHA1:!SHA256:!SHA384:!aPSK:!ADH:!LOW:!EXP:!MD5:"
+		                       "!3DES:!SSLv3:!TLSv1";
+		openssl::check(SSL_CTX_set_cipher_list(mCtx, ciphers.c_str()),
 		               "Failed to set SSL priorities");
+#if OPENSSL_VERSION_NUMBER >= 0x10101000L
+		openssl::check(SSL_CTX_set_ciphersuites(mCtx, openssl::TLS13_CIPHER_SUITES),
+		               "Failed to set TLS 1.3 cipher suites");
+#endif
 
 #if OPENSSL_VERSION_NUMBER >= 0x30000000
-		openssl::check(SSL_CTX_set1_groups_list(mCtx, "P-256"), "Failed to set SSL groups");
+		openssl::set_key_exchange_groups(mCtx, true);
 #else
 		auto ecdh = unique_ptr<EC_KEY, decltype(&EC_KEY_free)>(
 		    EC_KEY_new_by_curve_name(NID_X9_62_prime256v1), EC_KEY_free);
@@ -988,7 +1049,19 @@ void DtlsTransport::doRecv() {
 						SSL_set_mtu(mSsl, bufferSize + 1);
 					}
 
-					PLOG_INFO << "DTLS handshake finished";
+					string negotiated = SSL_get_version(mSsl);
+#if OPENSSL_VERSION_NUMBER >= 0x30200000
+					if (const char *group = SSL_get0_group_name(mSsl))
+						negotiated += string(", ") + group;
+#endif
+					negotiated += string(", ") + SSL_get_cipher_name(mSsl);
+					PLOG_INFO << "DTLS handshake finished (" << negotiated << ")";
+#if RTC_NO_DTLS_LEGACY_KEY_EXCHANGE
+					// Only P-384 in DTLS 1.2, and only post-quantum groups in DTLS 1.3
+					if (!openssl::uses_no_legacy_key_exchange(mSsl))
+						throw std::runtime_error(
+						    "DTLS handshake did not use an allowed key exchange group");
+#endif
 					postHandshake();
 					changeState(State::Connected);
 				}

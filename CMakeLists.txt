@@ -20,6 +20,8 @@ option(USE_SYSTEM_PLOG "Use system Plog" ${PREFER_SYSTEM_LIB})
 option(USE_SYSTEM_JSON "Use system Nlohmann JSON" ${PREFER_SYSTEM_LIB})
 option(NO_WEBSOCKET "Disable WebSocket support" OFF)
 option(NO_MEDIA "Disable media transport support" OFF)
+option(NO_DTLS12 "Disable DTLS 1.2, requires OpenSSL 4.1 or later" OFF)
+option(NO_DTLS_LEGACY_KEY_EXCHANGE "Restrict DTLS key exchange to P-384 in DTLS 1.2 and post-quantum groups in DTLS 1.3" OFF)
 option(NO_EXAMPLES "Disable examples" OFF)
 option(NO_TESTS "Disable tests build" OFF)
 option(WARNINGS_AS_ERRORS "Treat warnings as errors" OFF)
@@ -230,6 +232,7 @@ set(TESTS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/test/certificate.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test/connectivity.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test/dtls.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test/keyexchangegroups.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test/negotiated.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test/reliability.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/test/simulcast_sdp_generation.cpp
@@ -395,6 +398,16 @@ if (NO_WEBSOCKET)
 else()
 	target_compile_definitions(datachannel PUBLIC RTC_ENABLE_WEBSOCKET=1)
 	target_compile_definitions(datachannel-static PUBLIC RTC_ENABLE_WEBSOCKET=1)
+endif()
+
+if(NO_DTLS12)
+	target_compile_definitions(datachannel PRIVATE RTC_NO_DTLS12=1)
+	target_compile_definitions(datachannel-static PRIVATE RTC_NO_DTLS12=1)
+endif()
+
+if(NO_DTLS_LEGACY_KEY_EXCHANGE)
+	target_compile_definitions(datachannel PRIVATE RTC_NO_DTLS_LEGACY_KEY_EXCHANGE=1)
+	target_compile_definitions(datachannel-static PRIVATE RTC_NO_DTLS_LEGACY_KEY_EXCHANGE=1)
 endif()
 
 if(NO_MEDIA)
@@ -596,6 +609,12 @@ if(NOT NO_TESTS)
 
 	target_include_directories(datachannel-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 	target_link_libraries(datachannel-tests datachannel Threads::Threads)
+	if(NOT USE_GNUTLS AND NOT USE_MBEDTLS)
+		# The key exchange groups test drives OpenSSL directly, with the groups from impl/tls.hpp
+		target_compile_definitions(datachannel-tests PRIVATE TEST_OPENSSL=1)
+		target_include_directories(datachannel-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include/rtc)
+		target_link_libraries(datachannel-tests OpenSSL::SSL)
+	endif()
 
 	# Benchmark
 	if(CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")

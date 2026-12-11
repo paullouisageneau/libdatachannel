@@ -56,9 +56,11 @@ struct RTC_CPP_EXPORT ProxyServer {
 };
 
 enum class CertificateType {
-	Default = RTC_CERTIFICATE_DEFAULT, // ECDSA
-	Ecdsa = RTC_CERTIFICATE_ECDSA,
-	Rsa = RTC_CERTIFICATE_RSA
+	Default = RTC_CERTIFICATE_DEFAULT, // ECDSA, P-384 with DTLS 1.3 support, otherwise P-256
+	Ecdsa = RTC_CERTIFICATE_ECDSA,     // same as Default
+	Rsa = RTC_CERTIFICATE_RSA,
+	EcdsaP256 = RTC_CERTIFICATE_ECDSA_P256,
+	EcdsaP384 = RTC_CERTIFICATE_ECDSA_P384
 };
 
 enum class TransportPolicy { All = RTC_TRANSPORT_POLICY_ALL, Relay = RTC_TRANSPORT_POLICY_RELAY };
