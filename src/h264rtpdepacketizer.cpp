@@ -48,12 +48,11 @@ message_ptr H264RtpDepacketizer::reassemble(message_buffer &buffer) {
 	bool continuousFragments = false;
 	for (const auto &packet : buffer) {
 		auto rtpHeader = reinterpret_cast<const rtc::RtpHeader *>(packet->data());
-		int16_t seqDiff = int16_t(rtpHeader->seqNumber() - nextSeqNumber);
-		if (seqDiff < 0) {
+		if (rtpHeader->seqNumber() < nextSeqNumber) {
 			// Skip
 			continue;
 		}
-		if (seqDiff > 0) {
+		if (rtpHeader->seqNumber() > nextSeqNumber) {
 			// Missing packet(s)
 			continuousFragments = false;
 		}
@@ -136,9 +135,6 @@ message_ptr H264RtpDepacketizer::reassemble(message_buffer &buffer) {
 			}
 		}
 	}
-
-	if (frame.empty())
-		return nullptr;
 
 	return make_message(std::move(frame), createFrameInfo(timestamp, payloadType));
 }

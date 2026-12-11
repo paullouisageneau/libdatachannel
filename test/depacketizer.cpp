@@ -12,7 +12,7 @@
  *
  * Frames go through the codec's packetizer, the resulting RTP packets are
  * dropped, reordered, duplicated or damaged following a pattern, and the rest is
- * fed to the codec's depacketizer one packet at a time. Every pattern runs for
+ * fed to the codec's depacketizer one packet at a time. The patterns run for
  * every codec, so a fix in one depacketizer cannot silently break another.
  *
  * Loss patterns check that:
@@ -90,7 +90,7 @@ bool isAudio(Codec codec) { return codec == Codec::Opus; }
 
 uint32_t timestampStep(Codec codec) { return isAudio(codec) ? 960 : 3000; }
 
-// Frames a pattern damages: every fifth from 5 to 44, so clean frames surround each one
+// Frames a pattern damages: every fifth from 5 to 40, so clean frames surround each one
 bool isTarget(int index) { return index >= 5 && index < FrameCount - 5 && index % 5 == 0; }
 
 // Random bytes without zeros, so H264 and H265 frames hold exactly one NAL unit

@@ -158,7 +158,7 @@ message_ptr AV1RtpDepacketizer::reassemble(message_buffer &buffer) {
 				uint64_t elemLen = 0;
 				if (!parseLeb128(elemLen))
 					break;
-				if (elemLen > payloadSize - offset)
+				if (offset + elemLen > payloadSize)
 					break;
 				elements.emplace_back(payload + offset, elemLen);
 				offset += elemLen;
@@ -170,7 +170,7 @@ message_ptr AV1RtpDepacketizer::reassemble(message_buffer &buffer) {
 					uint64_t elemLen = 0;
 					if (!parseLeb128(elemLen))
 						break;
-					if (elemLen > payloadSize - offset)
+					if (offset + elemLen > payloadSize)
 						break;
 					elements.emplace_back(payload + offset, elemLen);
 					offset += elemLen;
@@ -214,8 +214,7 @@ message_ptr AV1RtpDepacketizer::reassemble(message_buffer &buffer) {
 		}
 	}
 
-	// The last OBU fragment never completed, or nothing was recoverable
-	if (!pendingFragment.empty() || frame.empty())
+	if (frame.empty())
 		return nullptr;
 
 	return make_message(std::move(frame), createFrameInfo(timestamp, payloadType));
