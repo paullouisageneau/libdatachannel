@@ -42,23 +42,10 @@ message_ptr H264RtpDepacketizer::reassemble(message_buffer &buffer) {
 	auto firstRtpHeader = reinterpret_cast<const RtpHeader *>(first->data());
 	uint8_t payloadType = firstRtpHeader->payloadType();
 	uint32_t timestamp = firstRtpHeader->timestamp();
-	uint16_t nextSeqNumber = firstRtpHeader->seqNumber();
 
 	binary frame;
-	bool continuousFragments = false;
 	for (const auto &packet : buffer) {
 		auto rtpHeader = reinterpret_cast<const rtc::RtpHeader *>(packet->data());
-		if (rtpHeader->seqNumber() < nextSeqNumber) {
-			// Skip
-			continue;
-		}
-		if (rtpHeader->seqNumber() > nextSeqNumber) {
-			// Missing packet(s)
-			continuousFragments = false;
-		}
-
-		nextSeqNumber = rtpHeader->seqNumber() + 1;
-
 		auto rtpHeaderSize = rtpHeader->getSize() + rtpHeader->getExtensionHeaderSize(packet->size());
 		auto paddingSize = 0;
 		if (rtpHeader->padding())
@@ -82,30 +69,14 @@ message_ptr H264RtpDepacketizer::reassemble(message_buffer &buffer) {
 			if (nalUnitFragmentHeader.isStart()) {
 				addSeparator(frame);
 				frame.emplace_back(byte(nalUnitHeader.idc() | nalUnitFragmentHeader.unitType()));
-				continuousFragments = true;
 			} else if (frame.empty()) {
 				// The start of the frame is missing
 				return nullptr;
 			}
 
-			// RFC 6184: If a fragmentation unit is lost, the receiver SHOULD discard all following
-			// fragmentation units in transmission order corresponding to the same fragmented NAL
-			// unit.
-			if (continuousFragments) {
-				frame.insert(frame.end(), packet->begin() + rtpHeaderSize + 2,
-				             packet->end() - paddingSize);
-			}
-
-			// RFC 6184: When set to one, the End bit indicates the end of a fragmented NAL unit,
-			// i.e., the last byte of the payload is also the last byte of the fragmented NAL unit.
-			// When the following FU payload is not the last fragment of a fragmented NAL unit, the
-			// End bit is set to zero.
-			if (nalUnitFragmentHeader.isEnd())
-				continuousFragments = false;
-
+			frame.insert(frame.end(), packet->begin() + rtpHeaderSize + 2,
+			             packet->end() - paddingSize);
 		} else {
-			continuousFragments = false;
-
 			if (nalUnitHeader.unitType() == naluTypeSTAPA) {
 				auto offset = rtpHeaderSize + 1;
 
