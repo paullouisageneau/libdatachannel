@@ -107,21 +107,35 @@ protected:
 template <typename... Args>
 class synchronized_stored_callback final : public synchronized_callback<Args...> {
 public:
+	synchronized_stored_callback() = default;
 	template <typename... CArgs>
-	synchronized_stored_callback(CArgs &&...cargs)
+	explicit synchronized_stored_callback(CArgs &&...cargs)
 	    : synchronized_callback<Args...>(std::forward<CArgs>(cargs)...) {}
+	synchronized_stored_callback(const synchronized_stored_callback &) = delete;
+	synchronized_stored_callback(synchronized_stored_callback &&) = delete;
 	~synchronized_stored_callback() {}
 
+	synchronized_stored_callback &operator=(const synchronized_stored_callback &) = delete;
+	synchronized_stored_callback &operator=(synchronized_stored_callback &&) = delete;
+	synchronized_stored_callback &operator=(std::function<void(Args...)> func) {
+		synchronized_callback<Args...>::operator=(std::move(func));
+		return *this;
+	}
+
 private:
-	void set(std::function<void(Args...)> func) {
+	void set(std::function<void(Args...)> func) override {
 		synchronized_callback<Args...>::set(func);
-		if (func && stored) {
-			std::apply(func, std::move(*stored));
+		if (func) {
+			if (stored) {
+				std::apply(func, std::move(*stored));
+				stored.reset();
+			}
+		} else {
 			stored.reset();
 		}
 	}
 
-	bool call(Args... args) const {
+	bool call(Args... args) const override {
 		if (!synchronized_callback<Args...>::call(args...))
 			stored.emplace(std::move(args)...);
 
