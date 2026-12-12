@@ -41,6 +41,7 @@ TestResult test_rtx_description_addrtx();
 TestResult test_rtx_description_addrtx_no_audio();
 TestResult test_rtx_dropped_packet();
 TestResult test_rtx_multi_codec();
+TestResult test_rtp_marker_mode();
 TestResult test_rtcp_app_single_packet();
 TestResult test_rtcp_app_compound_packet();
 TestResult test_rtcp_app_empty_data();
@@ -110,6 +111,7 @@ static const vector<Test> tests = {
     Test("RTX negotiation fallback", test_rtx_attribute),
     Test("RTX dropped packet recovery", test_rtx_dropped_packet),
     Test("RTX multi-codec PT mapping", test_rtx_multi_codec),
+    Test("RTP marker mode", test_rtp_marker_mode),
     Test("FIR SDP parsing", test_fir_sdp),
     Test("FIR offer answer handling", test_fir_offer_yes_answer_yes),
     Test("RTCP APP single packet", test_rtcp_app_single_packet),

@@ -1654,6 +1654,24 @@ int rtcSetTrackRtpTimestamp(int id, uint32_t timestamp) {
 	});
 }
 
+int rtcSetTrackRtpPayloadType(int id, int payloadType) {
+	return wrap([&] {
+		auto config = getRtpConfig(id);
+		if (payloadType < 0 || payloadType > 127)
+			return RTC_ERR_INVALID;
+		config->payloadType = uint8_t(payloadType);
+		return RTC_ERR_SUCCESS;
+	});
+}
+
+int rtcSetTrackRtpMarker(int id, int mode) {
+	return wrap([&] {
+		auto config = getRtpConfig(id);
+		config->markerMode = mode < 0 ? -1 : (mode > 0 ? 1 : 0);
+		return RTC_ERR_SUCCESS;
+	});
+}
+
 int rtcGetLastTrackSenderReportTimestamp(int id, uint32_t *timestamp) {
 	return wrap([&] {
 		auto sender = getRtcpSrReporter(id);
