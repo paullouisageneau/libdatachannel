@@ -1260,6 +1260,23 @@ Arguments:
 
 Return value: `RTC_ERR_SUCCESS` or a negative error code
 
+#### rtcSetTrackRtpExtension
+
+```
+int rtcSetTrackRtpExtension(int id, int extId, const void *data, int len)
+```
+
+Sets a custom RTP header extension of a track, which is written with the given body into all following RTP packets sent by the packetizer. The body may be changed at any time by calling the function again, for instance for each frame. The track must have a packetizer set. The extension identifier must have been negotiated beforehand, for instance by adding an extension map with `Description::Media::addExtMap`.
+
+Arguments:
+
+- `id`: the Track identifier
+- `extId`: the identifier of the header extension (1 to 255), identifiers over 14 make the packetizer use two-byte headers (0 to disable)
+- `data`: the body of the extension
+- `len`: the length of the body (1 to 8 bytes, 0 to disable)
+
+Return value: `RTC_ERR_SUCCESS` or a negative error code
+
 #### rtcGetCurrentTrackTimestamp
 
 ```
