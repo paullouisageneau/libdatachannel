@@ -35,6 +35,7 @@ TestResult test_turn_connectivity();
 TestResult test_track();
 TestResult test_video_layers_allocation();
 TestResult test_fir_sdp();
+TestResult test_rtp_custom_extension();
 TestResult test_fir_offer_yes_answer_yes();
 TestResult test_rtx_attribute();
 TestResult test_rtx_description_addrtx();
@@ -106,6 +107,7 @@ static const vector<Test> tests = {
     Test("WebRTC track", test_track),
 	Test("WebRTC video layers allocation", test_video_layers_allocation),
     Test("RTX Description::addRtx", test_rtx_description_addrtx),
+    Test("RTP custom header extension", test_rtp_custom_extension),
     Test("RTX Description::addRtx audio=false", test_rtx_description_addrtx_no_audio),
     Test("RTX negotiation fallback", test_rtx_attribute),
     Test("RTX dropped packet recovery", test_rtx_dropped_packet),
