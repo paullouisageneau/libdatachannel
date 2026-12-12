@@ -111,6 +111,11 @@ rule make_libusrsctp_msvc ( targets * : sources * : properties * )
 	local VARIANT = [ feature.get-values <variant> : $(properties) ] ;
 	VARIANT on $(targets) = $(VARIANT) ;
 
+	local CONFIG = Release ;
+	if $(VARIANT) = debug
+	{ CONFIG = Debug ; }
+	CONFIG on $(targets) = $(CONFIG) ;
+
 	local ADDRESS_MODEL = [ feature.get-values <address-model> : $(properties) ] ;
 	local ARCH = x64 ;
 	if $(ADDRESS_MODEL) = 32
@@ -126,9 +131,9 @@ actions make_libusrsctp_msvc
     mkdir $(BUILD_DIR)
     cd $(BUILD_DIR)
     cmake -G "Visual Studio 17 2022" -A $(ARCH) -Dsctp_werror=0 -Dsctp_build_shared_lib=0 -Dsctp_build_programs=0 -Dsctp_inet=0 -Dsctp_inet6=0 ..
-    msbuild usrsctplib.sln /property:Configuration=$(VARIANT)
+    cmake --build . --config $(CONFIG) --target usrsctp --parallel 2
     cd %OLDD%
-    cp $(CWD)/deps/usrsctp/$(BUILD_DIR)/usrsctplib/Release/usrsctp.lib $(<)
+    cp $(CWD)/deps/usrsctp/$(BUILD_DIR)/usrsctplib/$(CONFIG)/usrsctp.lib $(<)
 }
 
 make libjuice-gnutls.a : : @make_libjuice_gnutls ;
@@ -173,6 +178,11 @@ rule make_libjuice_msvc ( targets * : sources * : properties * )
 	local VARIANT = [ feature.get-values <variant> : $(properties) ] ;
 	VARIANT on $(targets) = $(VARIANT) ;
 
+	local CONFIG = Release ;
+	if $(VARIANT) = debug
+	{ CONFIG = Debug ; }
+	CONFIG on $(targets) = $(CONFIG) ;
+
 	local ADDRESS_MODEL = [ feature.get-values <address-model> : $(properties) ] ;
 	local ARCH = x64 ;
 	if $(ADDRESS_MODEL) = 32
@@ -197,9 +207,9 @@ actions make_libjuice_msvc
     mkdir $(BUILD_DIR)
     cd $(BUILD_DIR)
     cmake -G "Visual Studio 17 2022" -A $(ARCH) $(CMAKEOPTS) ..
-    msbuild libjuice.sln /property:Configuration=$(VARIANT)
+    cmake --build . --config $(CONFIG) --target juice-static --parallel 2
     cd %OLDD%
-    cp $(CWD)/deps/libjuice/$(BUILD_DIR)/Release/juice-static.lib $(<)
+    cp $(CWD)/deps/libjuice/$(BUILD_DIR)/$(CONFIG)/juice-static.lib $(<)
 }
 
 # the search path to pick up the openssl libraries from. This is the <search>
