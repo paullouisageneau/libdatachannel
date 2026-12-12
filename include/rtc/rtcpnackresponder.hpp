@@ -15,6 +15,8 @@
 #include "description.hpp"
 #include "rtp.hpp"
 
+#include <atomic>
+#include <chrono>
 #include <mutex>
 #include <queue>
 #include <unordered_map>
@@ -31,8 +33,14 @@ public:
 	void incoming(message_vector &messages, const message_callback &send) override;
 	void outgoing(message_vector &messages, const message_callback &send) override;
 
+	/// Limit retransmissions to a bit rate. When enabled, a packet is also not retransmitted
+	/// again within 100 ms, as a congested path would otherwise cause a storm of NACKs.
+	/// @param bitsPerSecond Maximum bit rate of retransmissions, 0 for no limit (default)
+	void setBudget(int64_t bitsPerSecond);
+
 private:
 	message_ptr wrapInRtx(const message_ptr &original);
+	bool acceptRetransmission(uint16_t sequenceNumber, size_t size);
 
 	// RTX state populated by media() from SDP inspection
 	optional<SSRC> mRtxSsrc;
@@ -40,6 +48,18 @@ private:
 	uint16_t mRtxSequenceNumber = 0;
 	bool mRtxEnabled = false;
 	std::mutex mMutex;
+
+	// Retransmission limit
+	struct Retransmitted {
+		uint16_t sequenceNumber = 0;
+		std::chrono::steady_clock::time_point time;
+		bool valid = false;
+	};
+	std::atomic<int64_t> mBudget{0}; // bits per second
+	std::mutex mLimitMutex;
+	double mTokens = 0; // bytes
+	std::chrono::steady_clock::time_point mTokensTime;
+	std::vector<Retransmitted> mRetransmitted;
 
 	// Packet storage
 	class RTC_CPP_EXPORT Storage {

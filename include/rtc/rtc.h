@@ -461,6 +461,11 @@ RTC_C_EXPORT int rtcChainRtcpSrReporter(int tr);
 // Chain RtcpNackResponder on track
 RTC_C_EXPORT int rtcChainRtcpNackResponder(int tr, unsigned int maxStoredPacketsCount);
 
+// Limit the retransmissions of the RTCP NACK responder of the track to bitsPerSecond (0 for no
+// limit), a packet is then not retransmitted again within 100 ms. The track must have an RTCP NACK
+// responder chained.
+RTC_C_EXPORT int rtcSetTrackNackBudget(int tr, int bitsPerSecond);
+
 // Chain PliHandler on track
 RTC_C_EXPORT int rtcChainPliHandler(int tr, rtcPliHandlerCallbackFunc cb);
 
