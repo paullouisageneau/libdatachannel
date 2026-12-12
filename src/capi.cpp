@@ -33,6 +33,7 @@ auto &dataChannelMap = *new Map<DataChannel>;
 auto &trackMap = *new Map<Track>;
 #if RTC_ENABLE_MEDIA
 auto &rtcpSrReporterMap = *new Map<RtcpSrReporter>;
+auto &rtcpNackResponderMap = *new Map<RtcpNackResponder>;
 auto &rtpConfigMap = *new Map<RtpPacketizationConfig>;
 auto &rtcpReceivingSessionMap = *new Map<RtcpReceivingSession>;
 #endif
@@ -123,6 +124,7 @@ void eraseTrack(int tr) {
 		throw std::invalid_argument("Track ID does not exist");
 #if RTC_ENABLE_MEDIA
 	rtcpSrReporterMap.erase(tr);
+	rtcpNackResponderMap.erase(tr);
 	rtpConfigMap.erase(tr);
 	rtcpReceivingSessionMap.erase(tr);
 #endif
@@ -139,6 +141,7 @@ size_t eraseAll() {
 	size_t count = dataChannels.size() + tracks.size() + peerConnections.size();
 #if RTC_ENABLE_MEDIA
 	auto rtcpSrReporters = std::exchange(rtcpSrReporterMap, {});
+	auto rtcpNackResponders = std::exchange(rtcpNackResponderMap, {});
 	auto rtpConfigs = std::exchange(rtpConfigMap, {});
 	auto rtcpReceivingSessions = std::exchange(rtcpReceivingSessionMap, {});
 	count += rtcpSrReporters.size() + rtpConfigs.size() + rtcpReceivingSessions.size();
@@ -155,6 +158,7 @@ size_t eraseAll() {
 	peerConnections.clear();
 #if RTC_ENABLE_MEDIA
 	rtcpSrReporters.clear();
+	rtcpNackResponders.clear();
 	rtpConfigs.clear();
 	rtcpReceivingSessions.clear();
 #endif
@@ -192,6 +196,7 @@ void eraseChannel(int id) {
 		userPointerMap.erase(id);
 #if RTC_ENABLE_MEDIA
 		rtcpSrReporterMap.erase(id);
+		rtcpNackResponderMap.erase(id);
 		rtpConfigMap.erase(id);
 		rtcpReceivingSessionMap.erase(id);
 #endif
@@ -1608,6 +1613,25 @@ int rtcChainRtcpNackResponder(int tr, unsigned int maxStoredPacketsCount) {
 		auto track = getTrack(tr);
 		auto responder = std::make_shared<RtcpNackResponder>(maxStoredPacketsCount);
 		track->chainMediaHandler(responder);
+		{
+			std::lock_guard lock(mutex);
+			rtcpNackResponderMap[tr] = responder;
+		}
+		return RTC_ERR_SUCCESS;
+	});
+}
+
+int rtcSetTrackNackBudget(int tr, int bitsPerSecond) {
+	return wrap([&] {
+		shared_ptr<RtcpNackResponder> responder;
+		{
+			std::lock_guard lock(mutex);
+			if (auto it = rtcpNackResponderMap.find(tr); it != rtcpNackResponderMap.end())
+				responder = it->second;
+		}
+		if (!responder)
+			return RTC_ERR_NOT_AVAIL;
+		responder->setBudget(bitsPerSecond);
 		return RTC_ERR_SUCCESS;
 	});
 }
