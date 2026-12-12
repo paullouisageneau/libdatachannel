@@ -52,6 +52,7 @@ protected:
 
 private:
 	void incoming(message_vector &messages, const message_callback &send) override;
+	void flush(message_vector &result);
 
 	message_buffer mBuffer;
 };

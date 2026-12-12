@@ -91,6 +91,9 @@ message_ptr H265RtpDepacketizer::reassemble(message_buffer &buffer) {
 				frame.emplace_back(byte(nalUnitHeader._first));
 				frame.emplace_back(byte(nalUnitHeader._second));
 				continuousFragments = true;
+			} else if (frame.empty()) {
+				// The start of the frame is missing
+				return nullptr;
 			}
 
 			// RFC 7798: If an FU is lost, the receiver SHOULD discard all following fragmentation
@@ -129,7 +132,7 @@ message_ptr H265RtpDepacketizer::reassemble(message_buffer &buffer) {
 					offset += naluSize;
 				}
 
-			} else if (nalUnitHeader.unitType() < 47) {
+			} else if (nalUnitHeader.unitType() <= 47) {
 				// RFC 7798: NAL units with NAL unit type values in the range of 0 to 47, inclusive,
 				// may be passed to the decoder.
 				addSeparator(frame);
