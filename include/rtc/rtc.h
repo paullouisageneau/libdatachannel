@@ -482,6 +482,13 @@ RTC_C_EXPORT int rtcGetCurrentTrackTimestamp(int id, uint32_t *timestamp);
 // Set RTP timestamp for track identified by given id
 RTC_C_EXPORT int rtcSetTrackRtpTimestamp(int id, uint32_t timestamp);
 
+// Set the payload type (0 to 127) of the following RTP packets of the track
+RTC_C_EXPORT int rtcSetTrackRtpPayloadType(int id, int payloadType);
+
+// Set the marker bit mode of the following RTP packets of the track: -1 lets the packetizer
+// decide, 0 never sets the marker bit, 1 always sets it
+RTC_C_EXPORT int rtcSetTrackRtpMarker(int id, int mode);
+
 // Get timestamp of last RTCP SR, result is written to timestamp
 RTC_C_EXPORT int rtcGetLastTrackSenderReportTimestamp(int id, uint32_t *timestamp);
 

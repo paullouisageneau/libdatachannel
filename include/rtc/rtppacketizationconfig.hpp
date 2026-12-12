@@ -36,6 +36,10 @@ public:
 	// start timestamp
 	uint32_t startTimestamp;
 
+	/// Marker bit of the following packets: -1 lets the packetizer decide (set on the last packet
+	/// of a frame), 0 never sets it, 1 always sets it (rtcSetTrackRtpMarker() in the C API)
+	int8_t markerMode = -1;
+
 	/// Current video orientation
 	///
 	/// Bit#       7  6  5  4  3  2  1  0
