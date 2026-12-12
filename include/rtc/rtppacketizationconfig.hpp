@@ -56,6 +56,11 @@ public:
 	///   3 - 270 degrees
 	uint8_t videoOrientation = 0;
 
+	/// When padLen > 0, a message with an empty payload becomes a padding only RTP packet
+	/// (RFC 3550, sec. 5.1) with padLen padding octets, which uses the next sequence number.
+	/// It can be used to probe the available bandwidth (rtcSetTrackRtpPadding() in the C API).
+	uint8_t padLen = 0;
+
 	// MID Extension Header
 	uint8_t midId = 0;
 	optional<std::string> mid;

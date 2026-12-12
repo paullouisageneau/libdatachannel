@@ -29,6 +29,8 @@ message_ptr RtpPacketizer::packetize(const binary &payload, bool mark, shared_pt
 	size_t rtpExtHeaderSize = 0;
 	bool twoByteHeader = false;
 
+	const size_t padLen = payload.empty() ? rtpConfig->padLen : 0;
+
 	const bool setVideoRotation =
 	    (rtpConfig->videoOrientationId != 0) && mark && (rtpConfig->videoOrientation != 0);
 
@@ -103,7 +105,7 @@ message_ptr RtpPacketizer::packetize(const binary &payload, bool mark, shared_pt
 	// according to RFC 3550, sec. 5.3.1.
 	rtpExtHeaderSize = (rtpExtHeaderSize + 3) & ~3;
 
-	auto message = make_message(RtpHeaderSize + rtpExtHeaderSize + payload.size());
+	auto message = make_message(RtpHeaderSize + rtpExtHeaderSize + payload.size() + padLen);
 	auto *rtp = reinterpret_cast<RtpHeader *>(message->data());
 	rtp->setPayloadType(rtpConfig->payloadType);
 	rtp->setSeqNumber(rtpConfig->sequenceNumber++); // increase sequence number
@@ -201,6 +203,12 @@ message_ptr RtpPacketizer::packetize(const binary &payload, bool mark, shared_pt
 
 	std::memcpy(message->data() + RtpHeaderSize + rtpExtHeaderSize, payload.data(), payload.size());
 
+	if (padLen > 0) {
+		// The padding bit is set and the last octet counts the padding octets
+		reinterpret_cast<uint8_t *>(message->data())[0] |= 0x20;
+		reinterpret_cast<uint8_t *>(message->data())[message->size() - 1] = uint8_t(padLen);
+	}
+
 	return message;
 }
 
@@ -221,6 +229,12 @@ void RtpPacketizer::outgoing(message_vector &messages,
 				        std::chrono::duration<double>(*frameInfo->timestampSeconds).count());
 			else
 				rtpConfig->timestamp = frameInfo->timestamp;
+		}
+
+		if (rtpConfig->padLen > 0 && message->empty()) {
+			// Padding only packet
+			result.push_back(packetize(binary(), false, message->frameInfo));
+			continue;
 		}
 
 		auto payloads = fragment(std::move(*message));

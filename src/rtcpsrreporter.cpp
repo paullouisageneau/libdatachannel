@@ -60,8 +60,9 @@ void RtcpSrReporter::outgoing(message_vector &messages, const message_callback &
 
 void RtcpSrReporter::addToReport(RtpHeader *header, size_t size) {
 	mPacketCount += 1;
-	assert(!header->padding());
-	mPayloadOctets += uint32_t(size - header->getSize());
+	// Padding is not part of the payload octet count (RFC 3550, sec. 6.4.1)
+	size_t padding = header->padding() ? uint8_t(reinterpret_cast<const char *>(header)[size - 1]) : 0;
+	mPayloadOctets += uint32_t(size - header->getSize() - padding);
 }
 
 message_ptr RtcpSrReporter::getSenderReport(uint32_t timestamp) {

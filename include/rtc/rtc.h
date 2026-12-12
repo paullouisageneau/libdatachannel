@@ -488,6 +488,10 @@ RTC_C_EXPORT int rtcGetLastTrackSenderReportTimestamp(int id, uint32_t *timestam
 // Get sync timestamps from receiving RTCP session
 RTC_C_EXPORT int rtcGetTrackRtcpSyncTimestamps(int tr, uint64_t *rtpTimestamp, uint64_t *ntpTimestamp);
 
+// Set the padding length (0 to 255) of the track: while it is greater than 0, an empty message
+// sent on the track becomes a padding only RTP packet with that many padding octets
+RTC_C_EXPORT int rtcSetTrackRtpPadding(int id, int padLen);
+
 // Get all available payload types for given codec and stores them in buffer, does nothing if
 // buffer is NULL
 RTC_C_EXPORT int rtcGetTrackPayloadTypesForCodec(int tr, const char *ccodec, int *buffer, int size);
