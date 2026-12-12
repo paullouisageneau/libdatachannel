@@ -55,6 +55,7 @@ TestResult test_websocket();
 TestResult test_websocketserver();
 TestResult test_websocketserver_tls_concurrent_send_recv();
 TestResult test_capi_websocketserver();
+TestResult test_synchronized_stored_callback();
 size_t benchmark(chrono::milliseconds duration);
 
 void test_benchmark() {
@@ -96,6 +97,7 @@ static const vector<Test> tests = {
     Test("WebRTC broken fingerprint", test_connectivity_fail_on_wrong_fingerprint),
     Test("WebRTC remote candidate after close", test_remote_candidate_after_close),
     Test("pem", test_pem),
+    Test("synchronized_stored_callback", test_synchronized_stored_callback),
     // TODO: Temporarily disabled as the Open Relay TURN server is unreliable
     // Test("WebRTC TURN connectivity", test_turn_connectivity),
     Test("WebRTC negotiated DataChannel", test_negotiated),
