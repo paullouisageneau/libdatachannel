@@ -1065,6 +1065,8 @@ int rtcSetG722Packetizer(int tr, const rtcPacketizerInit *init)
 
 Sets a packetizer on a Track, which will transform media frames sent via `rtcSendMessage` into RTP packets before sending them. The packetizer is set as the media handler on the track.
 
+Calling it again on the same Track replaces the packetizer, its RTP configuration and any handler chained after it, for instance to change the codec and payload type of a video Track. To continue the stream, pass the same `ssrc` and the sequence number from `rtcGetTrackRtpSequenceNumber` in the new `rtcPacketizerInit`, and chain the RTCP SR reporter again.
+
 Arguments:
 
 - `tr`: the Track identifier
@@ -1272,6 +1274,21 @@ Arguments:
 
 - `id`: the Track identifier
 - `timestamp`: a pointer to a `uint32_t` to store the result
+
+Return value: `RTC_ERR_SUCCESS` or a negative error code
+
+#### rtcGetTrackRtpSequenceNumber
+
+```
+int rtcGetTrackRtpSequenceNumber(int id, uint16_t *sequenceNumber)
+```
+
+Retrieves the sequence number the next RTP packet of a track gets. The track must have a packetizer set.
+
+Arguments:
+
+- `id`: the Track identifier
+- `sequenceNumber`: a pointer to a `uint16_t` to store the result
 
 Return value: `RTC_ERR_SUCCESS` or a negative error code
 
