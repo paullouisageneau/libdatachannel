@@ -30,6 +30,7 @@ std::unordered_map<int, shared_ptr<DataChannel>> dataChannelMap;
 std::unordered_map<int, shared_ptr<Track>> trackMap;
 #if RTC_ENABLE_MEDIA
 std::unordered_map<int, shared_ptr<RtcpSrReporter>> rtcpSrReporterMap;
+std::unordered_map<int, shared_ptr<RtcpNackResponder>> rtcpNackResponderMap;
 std::unordered_map<int, shared_ptr<RtpPacketizationConfig>> rtpConfigMap;
 std::unordered_map<int, shared_ptr<RtcpReceivingSession>> rtcpReceivingSessionMap;
 #endif
@@ -120,6 +121,7 @@ void eraseTrack(int tr) {
 		throw std::invalid_argument("Track ID does not exist");
 #if RTC_ENABLE_MEDIA
 	rtcpSrReporterMap.erase(tr);
+	rtcpNackResponderMap.erase(tr);
 	rtpConfigMap.erase(tr);
 	rtcpReceivingSessionMap.erase(tr);
 #endif
@@ -135,6 +137,7 @@ size_t eraseAll() {
 #if RTC_ENABLE_MEDIA
 	count += rtcpSrReporterMap.size() + rtpConfigMap.size() + rtcpReceivingSessionMap.size();
 	rtcpSrReporterMap.clear();
+	rtcpNackResponderMap.clear();
 	rtpConfigMap.clear();
 	rtcpReceivingSessionMap.clear();
 #endif
@@ -170,6 +173,7 @@ void eraseChannel(int id) {
 		userPointerMap.erase(id);
 #if RTC_ENABLE_MEDIA
 		rtcpSrReporterMap.erase(id);
+		rtcpNackResponderMap.erase(id);
 		rtpConfigMap.erase(id);
 		rtcpReceivingSessionMap.erase(id);
 #endif
@@ -1579,6 +1583,25 @@ int rtcChainRtcpNackResponder(int tr, unsigned int maxStoredPacketsCount) {
 		auto track = getTrack(tr);
 		auto responder = std::make_shared<RtcpNackResponder>(maxStoredPacketsCount);
 		track->chainMediaHandler(responder);
+		{
+			std::lock_guard lock(mutex);
+			rtcpNackResponderMap[tr] = responder;
+		}
+		return RTC_ERR_SUCCESS;
+	});
+}
+
+int rtcSetTrackNackBudget(int tr, int bitsPerSecond) {
+	return wrap([&] {
+		shared_ptr<RtcpNackResponder> responder;
+		{
+			std::lock_guard lock(mutex);
+			if (auto it = rtcpNackResponderMap.find(tr); it != rtcpNackResponderMap.end())
+				responder = it->second;
+		}
+		if (!responder)
+			return RTC_ERR_NOT_AVAIL;
+		responder->setBudget(bitsPerSecond);
 		return RTC_ERR_SUCCESS;
 	});
 }
