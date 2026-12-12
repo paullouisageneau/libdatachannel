@@ -47,6 +47,7 @@ TestResult test_rtcp_app_empty_data();
 TestResult test_rtcp_app_send();
 TestResult test_rtcp_app_multiple_in_compound();
 TestResult test_rtcp_app_integration();
+TestResult test_rtcp_sr_req();
 TestResult test_track_frame_order();
 TestResult test_datachannel_message_order();
 TestResult test_capi_connectivity();
@@ -118,6 +119,7 @@ static const vector<Test> tests = {
     Test("RTCP APP send", test_rtcp_app_send),
     Test("RTCP APP multiple in compound", test_rtcp_app_multiple_in_compound),
     Test("RTCP APP integration", test_rtcp_app_integration),
+    Test("RTCP-SR-REQ handling", test_rtcp_sr_req),
     Test("Track frame delivery order", test_track_frame_order),
     Test("DataChannel message delivery order", test_datachannel_message_order),
 #endif
