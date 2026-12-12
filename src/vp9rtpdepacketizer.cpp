@@ -87,23 +87,12 @@ message_ptr VP9RtpDepacketizer::reassemble(message_buffer &buffer) {
 	auto firstRtpHeader = reinterpret_cast<const RtpHeader *>(first->data());
 	uint8_t payloadType = firstRtpHeader->payloadType();
 	uint32_t timestamp = firstRtpHeader->timestamp();
-	uint16_t nextSeqNumber = firstRtpHeader->seqNumber();
 
 	binary frame;
 	std::vector<std::pair<const std::byte *, size_t>> payloads;
-	bool continuousSequence = false;
+	bool startSeen = false;
 	for (const auto &packet : buffer) {
 		auto rtpHeader = reinterpret_cast<const rtc::RtpHeader *>(packet->data());
-		if (rtpHeader->seqNumber() < nextSeqNumber) {
-			// Skip
-			continue;
-		}
-		if (rtpHeader->seqNumber() > nextSeqNumber) {
-			// Missing packet(s)
-			continuousSequence = false;
-		}
-		nextSeqNumber = rtpHeader->seqNumber() + 1;
-
 		auto rtpHeaderSize = rtpHeader->getSize() + rtpHeader->getExtensionHeaderSize(packet->size());
 		auto paddingSize = 0;
 		if (rtpHeader->padding())
@@ -215,7 +204,7 @@ message_ptr VP9RtpDepacketizer::reassemble(message_buffer &buffer) {
 
 		// Frame reassembly using B (start of frame) and marker bit
 		if ((firstByte & bitB) || rtpHeader->marker()) {
-			if (continuousSequence) {
+			if (startSeen) {
 				for (auto [data, size] : payloads)
 					frame.insert(frame.end(), data, data + size);
 
@@ -227,7 +216,8 @@ message_ptr VP9RtpDepacketizer::reassemble(message_buffer &buffer) {
 				frame.insert(frame.end(), payloadData, payloadData + payloadSize);
 			}
 			payloads.clear();
-			continuousSequence = true;
+			if (firstByte & bitB)
+				startSeen = true;
 		}
 
 		if (!rtpHeader->marker())
