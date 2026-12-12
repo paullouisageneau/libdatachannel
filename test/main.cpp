@@ -58,6 +58,7 @@ TestResult test_rtcp_sdes_oversized();
 TestResult test_rtcp_report_block_bounds();
 TestResult test_rtcp_sdes_media();
 TestResult test_track_frame_order();
+TestResult test_rtp_config_swap();
 TestResult test_datachannel_message_order();
 TestResult test_depacketizer_loss_vp8();
 TestResult test_depacketizer_loss_vp9();
@@ -162,6 +163,7 @@ static const vector<Test> tests = {
     Test("RTCP report block bounds", test_rtcp_report_block_bounds),
     Test("RTCP SDES with media flowing", test_rtcp_sdes_media),
     Test("Track frame delivery order", test_track_frame_order),
+    Test("RTP configuration swap", test_rtp_config_swap),
     Test("DataChannel message delivery order", test_datachannel_message_order),
     Test("VP8 depacketizer under packet loss", test_depacketizer_loss_vp8),
     Test("VP9 depacketizer under packet loss", test_depacketizer_loss_vp9),

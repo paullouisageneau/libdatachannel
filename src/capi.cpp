@@ -272,7 +272,7 @@ shared_ptr<RtcpSrReporter> getRtcpSrReporter(int id) {
 
 void emplaceRtcpSrReporter(shared_ptr<RtcpSrReporter> ptr, int tr) {
 	std::lock_guard lock(mutex);
-	rtcpSrReporterMap.emplace(std::make_pair(tr, ptr));
+	rtcpSrReporterMap[tr] = ptr;
 }
 
 shared_ptr<RtpPacketizationConfig> getRtpConfig(int id) {
@@ -286,7 +286,7 @@ shared_ptr<RtpPacketizationConfig> getRtpConfig(int id) {
 
 void emplaceRtpConfig(shared_ptr<RtpPacketizationConfig> ptr, int tr) {
 	std::lock_guard lock(mutex);
-	rtpConfigMap.emplace(std::make_pair(tr, ptr));
+	rtpConfigMap[tr] = ptr;
 }
 
 shared_ptr<RtcpReceivingSession> getRtcpReceivingSession(int tr) {
@@ -1670,6 +1670,16 @@ int rtcGetCurrentTrackTimestamp(int id, uint32_t *timestamp) {
 		auto config = getRtpConfig(id);
 		if (timestamp)
 			*timestamp = config->timestamp;
+
+		return RTC_ERR_SUCCESS;
+	});
+}
+
+int rtcGetTrackRtpSequenceNumber(int id, uint16_t *sequenceNumber) {
+	return wrap([&] {
+		auto config = getRtpConfig(id);
+		if (sequenceNumber)
+			*sequenceNumber = config->sequenceNumber;
 
 		return RTC_ERR_SUCCESS;
 	});
