@@ -485,6 +485,11 @@ RTC_C_EXPORT int rtcSetTrackRtpTimestamp(int id, uint32_t timestamp);
 // Get timestamp of last RTCP SR, result is written to timestamp
 RTC_C_EXPORT int rtcGetLastTrackSenderReportTimestamp(int id, uint32_t *timestamp);
 
+// Set the anchor of the RTCP sender reports of the track: the RTP timestamp rtpTs corresponds to
+// the time monoUs (microseconds of the steady clock, CLOCK_MONOTONIC on Linux), the timestamps
+// have the clock rate clockRate in Hz. The track must have an RTCP SR reporter chained.
+RTC_C_EXPORT int rtcSetTrackSrAnchor(int id, uint32_t rtpTs, int64_t monoUs, uint32_t clockRate);
+
 // Get sync timestamps from receiving RTCP session
 RTC_C_EXPORT int rtcGetTrackRtcpSyncTimestamps(int tr, uint64_t *rtpTimestamp, uint64_t *ntpTimestamp);
 

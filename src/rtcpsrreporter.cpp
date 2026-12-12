@@ -29,11 +29,22 @@ void RtcpSrReporter::setNeedsToReport() {
 
 uint32_t RtcpSrReporter::lastReportedTimestamp() const { return mLastReportedTimestamp; }
 
+void RtcpSrReporter::setAnchor(uint32_t rtpTimestamp, std::chrono::steady_clock::time_point time,
+                               uint32_t clockRate) {
+	std::lock_guard lock(mAnchorMutex);
+	mAnchored = true;
+	mForceReport = true;
+	mAnchorRtpTimestamp = rtpTimestamp;
+	mAnchorTime = time;
+	mAnchorClockRate = clockRate;
+}
+
 void RtcpSrReporter::outgoing(message_vector &messages, const message_callback &send) {
 	if (messages.empty())
 		return;
 
 	uint32_t timestamp = 0;
+	bool hasPacket = false;
 	for (const auto &message : messages) {
 		if (message->type == Message::Control)
 			continue;
@@ -46,12 +57,27 @@ void RtcpSrReporter::outgoing(message_vector &messages, const message_callback &
 			continue;
 
 		timestamp = header->timestamp();
+		hasPacket = true;
 
 		addToReport(header, message->size());
 	}
 
 	auto now = std::chrono::steady_clock::now();
-	if (now >= mLastReportTime + 1s) {
+	bool force = false;
+	{
+		std::lock_guard lock(mAnchorMutex);
+		if (mAnchored) {
+			auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(now - mAnchorTime);
+			timestamp = mAnchorRtpTimestamp +
+			            uint32_t(int64_t(elapsed.count()) * int64_t(mAnchorClockRate) / 1000000);
+		}
+		if (mForceReport && hasPacket) {
+			mForceReport = false;
+			force = true;
+		}
+	}
+
+	if (force || now >= mLastReportTime + 1s) {
 		send(getSenderReport(timestamp));
 		mLastReportedTimestamp = timestamp;
 		mLastReportTime = now;
