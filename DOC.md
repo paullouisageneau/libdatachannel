@@ -1321,6 +1321,21 @@ Arguments:
 
 Return value: `RTC_ERR_SUCCESS` or a negative error code
 
+#### rtcSetTrackRtpPadding
+
+```
+int rtcSetTrackRtpPadding(int id, int padLen)
+```
+
+Sets the padding length of a track. While it is greater than 0, an empty message sent on the track becomes a padding only RTP packet (RFC 3550, section 5.1) with that many padding octets, which uses the next sequence number. It can be used to probe the available bandwidth. The track must have a packetizer set.
+
+Arguments:
+
+- `id`: the Track identifier
+- `padLen`: the number of padding octets (1 to 255, 0 to disable)
+
+Return value: `RTC_ERR_SUCCESS` or a negative error code
+
 #### rtcGetTrackPayloadTypesForCodec
 
 ```
