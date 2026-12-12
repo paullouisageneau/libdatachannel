@@ -1676,6 +1676,16 @@ int rtcGetTrackRtcpSyncTimestamps(int tr, uint64_t *rtpTimestamp, uint64_t *ntpT
 	});
 }
 
+int rtcSetTrackRtpPadding(int id, int padLen) {
+	return wrap([&] {
+		auto config = getRtpConfig(id);
+		if (padLen < 0 || padLen > 255)
+			return RTC_ERR_INVALID;
+		config->padLen = uint8_t(padLen);
+		return RTC_ERR_SUCCESS;
+	});
+}
+
 int rtcGetTrackPayloadTypesForCodec(int tr, const char *ccodec, int *buffer, int size) {
 	return wrap([&] {
 		auto track = getTrack(tr);
