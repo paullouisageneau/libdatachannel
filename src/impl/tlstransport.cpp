@@ -73,9 +73,12 @@ TlsTransport::TlsTransport(variant<shared_ptr<TcpTransport>, shared_ptr<HttpProx
 	gnutls::check(gnutls_init(&mSession, flags));
 
 	try {
-		const char *priorities = "SECURE128:-VERS-SSL3.0:-ARCFOUR-128";
+		string priorities = "SECURE128:-VERS-SSL3.0:-ARCFOUR-128";
+#if GNUTLS_VERSION_NUMBER >= 0x030600
+		priorities += string(":") + gnutls::PRIORITIES;
+#endif
 		const char *err_pos = NULL;
-		gnutls::check(gnutls_priority_set_direct(mSession, priorities, &err_pos),
+		gnutls::check(gnutls_priority_set_direct(mSession, priorities.c_str(), &err_pos),
 		              "Failed to set TLS priorities");
 
 		gnutls::check(gnutls_credentials_set(mSession, GNUTLS_CRD_CERTIFICATE,
@@ -337,6 +340,10 @@ TlsTransport::TlsTransport(variant<shared_ptr<TcpTransport>, shared_ptr<HttpProx
 #if MBEDTLS_VERSION_MAJOR < 4
 		mbedtls_ssl_conf_rng(&mConf, &mbedtls::random_func, nullptr);
 #endif
+#if MBEDTLS_VERSION_NUMBER >= 0x03010000
+		mbedtls_ssl_conf_groups(&mConf, mbedtls::KEY_EXCHANGE_GROUPS);
+#endif
+		mbedtls_ssl_conf_ciphersuites(&mConf, mbedtls::cipher_suites());
 
 		if (certificate) {
 			auto [crt, pk] = certificate->credentials();
@@ -592,11 +599,18 @@ TlsTransport::TlsTransport(variant<shared_ptr<TcpTransport>, shared_ptr<HttpProx
 		if (!(mCtx = SSL_CTX_new(TLS_method()))) // version-flexible
 			throw std::runtime_error("Failed to create SSL context");
 
-		openssl::check(SSL_CTX_set_cipher_list(mCtx, "ALL:!LOW:!EXP:!RC4:!MD5:@STRENGTH"),
+		// Without @STRENGTH, which would rank AES-256-CBC ahead of AES-128-GCM under server
+		// preference
+		const string ciphers = string(openssl::CIPHERS_PREFIX) + "ALL:!LOW:!EXP:!RC4:!MD5";
+		openssl::check(SSL_CTX_set_cipher_list(mCtx, ciphers.c_str()),
 		               "Failed to set SSL priorities");
+#if OPENSSL_VERSION_NUMBER >= 0x10101000L
+		openssl::check(SSL_CTX_set_ciphersuites(mCtx, openssl::TLS13_CIPHER_SUITES),
+		               "Failed to set TLS 1.3 cipher suites");
+#endif
 
 #if OPENSSL_VERSION_NUMBER >= 0x30000000
-		openssl::check(SSL_CTX_set1_groups_list(mCtx, "P-256"), "Failed to set SSL groups");
+		openssl::set_key_exchange_groups(mCtx);
 #else
 		auto ecdh = unique_ptr<EC_KEY, decltype(&EC_KEY_free)>(
 		    EC_KEY_new_by_curve_name(NID_X9_62_prime256v1), EC_KEY_free);
@@ -618,7 +632,10 @@ TlsTransport::TlsTransport(variant<shared_ptr<TcpTransport>, shared_ptr<HttpProx
 				SSL_CTX_add1_chain_cert(mCtx, c); // add1 increments reference count
 		}
 
-		SSL_CTX_set_options(mCtx, SSL_OP_NO_SSLv3 | SSL_OP_NO_RENEGOTIATION);
+		// As a server, prefer our own order of key exchange groups and ciphers, see
+		// openssl::KEY_EXCHANGE_GROUPS
+		SSL_CTX_set_options(mCtx, SSL_OP_NO_SSLv3 | SSL_OP_NO_RENEGOTIATION |
+		                              SSL_OP_CIPHER_SERVER_PREFERENCE);
 		SSL_CTX_set_min_proto_version(mCtx, TLS1_VERSION);
 		SSL_CTX_set_read_ahead(mCtx, 1);
 		SSL_CTX_set_quiet_shutdown(mCtx, 0); // send the close_notify alert

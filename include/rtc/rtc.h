@@ -114,9 +114,11 @@ typedef enum { // Don't change, it must match plog severity
 } rtcLogLevel;
 
 typedef enum {
-	RTC_CERTIFICATE_DEFAULT = 0, // ECDSA
-	RTC_CERTIFICATE_ECDSA = 1,
+	RTC_CERTIFICATE_DEFAULT = 0, // ECDSA, P-384 with DTLS 1.3 support, otherwise P-256
+	RTC_CERTIFICATE_ECDSA = 1,   // same as RTC_CERTIFICATE_DEFAULT
 	RTC_CERTIFICATE_RSA = 2,
+	RTC_CERTIFICATE_ECDSA_P256 = 3,
+	RTC_CERTIFICATE_ECDSA_P384 = 4,
 } rtcCertificateType;
 
 typedef enum {

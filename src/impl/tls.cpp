@@ -8,7 +8,9 @@
 
 #include "tls.hpp"
 
+#include <algorithm>
 #include <fstream>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 
@@ -162,6 +164,50 @@ std::shared_ptr<mbedtls_pk_context> new_pk_context() {
 	                                           }};
 }
 
+const int *cipher_suites(bool dtls) {
+	auto make = [](bool forDtls) {
+		// Suite names look like TLS1-3-AES-256-GCM-SHA384 or
+		// TLS-ECDHE-ECDSA-WITH-AES-256-GCM-SHA384
+		const char *const preferred[] = {"AES-256-GCM", "AES-128-GCM", "CHACHA20-POLY1305"};
+		std::vector<int> all;
+		for (const int *id = mbedtls_ssl_list_ciphersuites(); *id != 0; ++id) {
+			const string name = mbedtls_ssl_get_ciphersuite_name(*id);
+			if (forDtls) {
+				// ECDHE key exchange only, as with OpenSSL: no static RSA or static ECDH, which have
+				// no forward secrecy (the latter prefix does not match TLS-ECDHE-), no finite-field
+				// DHE, whose parameters the server chooses, and no pre-shared keys
+				if (name.rfind("TLS-RSA-", 0) == 0 || name.rfind("TLS-ECDH-", 0) == 0 ||
+				    name.rfind("TLS-DHE-", 0) == 0 || name.find("PSK-") != string::npos)
+					continue;
+				const bool aead = name.find("-GCM") != string::npos ||
+				                  name.find("-CCM") != string::npos ||
+				                  name.find("CHACHA20-POLY1305") != string::npos;
+				if (!aead)
+					continue;
+			}
+			all.push_back(*id);
+		}
+
+		auto rank = [&](int id) {
+			const string name = mbedtls_ssl_get_ciphersuite_name(id);
+			const bool forwardSecret = name.rfind("TLS1-3-", 0) == 0 ||
+			                           name.rfind("TLS-ECDHE-ECDSA-", 0) == 0 ||
+			                           name.rfind("TLS-ECDHE-RSA-", 0) == 0;
+			if (forwardSecret)
+				for (size_t i = 0; i < std::size(preferred); ++i)
+					if (name.find(preferred[i]) != string::npos)
+						return i;
+			return std::size(preferred);
+		};
+		std::stable_sort(all.begin(), all.end(), [&](int a, int b) { return rank(a) < rank(b); });
+		all.push_back(0);
+		return all;
+	};
+	static const std::vector<int> tlsSuites = make(false);
+	static const std::vector<int> dtlsSuites = make(true);
+	return dtls ? dtlsSuites.data() : tlsSuites.data();
+}
+
 std::shared_ptr<mbedtls_x509_crt> new_x509_crt() {
 	return std::shared_ptr<mbedtls_x509_crt>{[]() {
 		                                         auto p = new mbedtls_x509_crt;
@@ -210,6 +256,32 @@ bool check(int success, const string &message) {
 		return true;
 
 	throw std::runtime_error(message + (last_error != 0 ? ": " + error_string(last_error) : ""));
+}
+
+void set_key_exchange_groups(SSL_CTX *ctx, bool dtls) {
+#if RTC_NO_DTLS_LEGACY_KEY_EXCHANGE
+	if (dtls) {
+		int success = SSL_CTX_set1_groups_list(ctx, NO_LEGACY_DTLS_KEY_EXCHANGE_GROUPS);
+		for (const char *groups : NO_LEGACY_DTLS_KEY_EXCHANGE_GROUPS_FALLBACKS) {
+			if (success == 1)
+				break;
+			ERR_clear_error();
+			success = SSL_CTX_set1_groups_list(ctx, groups);
+		}
+		check(success, "Failed to set SSL groups");
+		return;
+	}
+#else
+	(void)dtls;
+#endif
+	int success = SSL_CTX_set1_groups_list(ctx, KEY_EXCHANGE_GROUPS);
+	for (const char *groups : KEY_EXCHANGE_GROUPS_FALLBACKS) {
+		if (success == 1)
+			break;
+		ERR_clear_error();
+		success = SSL_CTX_set1_groups_list(ctx, groups);
+	}
+	check(success, "Failed to set SSL groups");
 }
 
 namespace {
