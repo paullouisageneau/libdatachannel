@@ -159,7 +159,29 @@ bool TlsTransport::outgoing(message_ptr message) {
 }
 
 void TlsTransport::postHandshake() {
-	// Dummy
+	unsigned int count = 0;
+	const gnutls_datum_t *array = gnutls_certificate_get_peers(mSession, &count);
+	if (!array || count == 0)
+		return;
+
+	gnutls_x509_crt_t crt = nullptr;
+	if (gnutls_x509_crt_init(&crt) != GNUTLS_E_SUCCESS)
+		return;
+	try {
+		if (gnutls_x509_crt_import(crt, &array[0], GNUTLS_X509_FMT_DER) == GNUTLS_E_SUCCESS) {
+			auto certificate = std::make_shared<Certificate>(crt);
+			std::lock_guard lock(mRemoteCertificateMutex);
+			mRemoteCertificate = std::move(certificate);
+		}
+	} catch (const std::exception &e) {
+		PLOG_WARNING << "Unable to get remote certificate: " << e.what();
+	}
+	gnutls_x509_crt_deinit(crt);
+}
+
+certificate_ptr TlsTransport::remoteCertificate() const {
+	std::lock_guard lock(mRemoteCertificateMutex);
+	return mRemoteCertificate;
 }
 
 void TlsTransport::doRecv() {
@@ -182,8 +204,8 @@ void TlsTransport::doRecv() {
 			} while (!gnutls::check(ret, "Handshake failed")); // Re-call on non-fatal error
 
 			PLOG_INFO << "TLS handshake finished";
-			changeState(State::Connected);
 			postHandshake();
+			changeState(State::Connected);
 		}
 
 		if (state() == State::Connected) {
@@ -421,7 +443,26 @@ bool TlsTransport::outgoing(message_ptr message) {
 }
 
 void TlsTransport::postHandshake() {
-	// Dummy
+	const mbedtls_x509_crt *crt = mbedtls_ssl_get_peer_cert(&mSsl);
+	if (!crt)
+		return;
+
+	try {
+		auto copy = mbedtls::new_x509_crt();
+		mbedtls::check(
+		    mbedtls_x509_crt_parse_der(copy.get(), crt->raw.p, crt->raw.len),
+		    "Unable to parse remote certificate");
+		auto certificate = std::make_shared<Certificate>(std::move(copy));
+		std::lock_guard lock(mRemoteCertificateMutex);
+		mRemoteCertificate = std::move(certificate);
+	} catch (const std::exception &e) {
+		PLOG_WARNING << "Unable to get remote certificate: " << e.what();
+	}
+}
+
+certificate_ptr TlsTransport::remoteCertificate() const {
+	std::lock_guard lock(mRemoteCertificateMutex);
+	return mRemoteCertificate;
 }
 
 void TlsTransport::doRecv() {
@@ -454,8 +495,8 @@ void TlsTransport::doRecv() {
 
 				if (mbedtls::check(ret, "Handshake failed")) {
 					PLOG_INFO << "TLS handshake finished";
-					changeState(State::Connected);
 					postHandshake();
+					changeState(State::Connected);
 					break;
 				}
 			}
@@ -733,7 +774,31 @@ void TlsTransport::incoming(message_ptr message) {
 bool TlsTransport::outgoing(message_ptr message) { return Transport::outgoing(std::move(message)); }
 
 void TlsTransport::postHandshake() {
-	// Dummy
+	X509 *crt;
+	{
+		std::lock_guard lock(mSslMutex);
+#if OPENSSL_VERSION_NUMBER >= 0x30000000
+		crt = SSL_get1_peer_certificate(mSsl);
+#else
+		crt = SSL_get_peer_certificate(mSsl);
+#endif
+	}
+	if (!crt)
+		return;
+
+	auto x509 = shared_ptr<X509>(crt, X509_free);
+	try {
+		auto certificate = std::make_shared<Certificate>(std::move(x509));
+		std::lock_guard lock(mRemoteCertificateMutex);
+		mRemoteCertificate = std::move(certificate);
+	} catch (const std::exception &e) {
+		PLOG_WARNING << "Unable to get remote certificate: " << e.what();
+	}
+}
+
+certificate_ptr TlsTransport::remoteCertificate() const {
+	std::lock_guard lock(mRemoteCertificateMutex);
+	return mRemoteCertificate;
 }
 
 void TlsTransport::doRecv() {
@@ -774,8 +839,8 @@ void TlsTransport::doRecv() {
 
 				if (openssl::check_error(err, "Handshake failed", mSsl)) {
 					PLOG_INFO << "TLS handshake finished";
-					changeState(State::Connected);
 					postHandshake();
+					changeState(State::Connected);
 				}
 			}
 

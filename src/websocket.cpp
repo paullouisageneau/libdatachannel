@@ -9,8 +9,10 @@
 #if RTC_ENABLE_WEBSOCKET
 
 #include "websocket.hpp"
+#include "certificate.hpp"
 #include "common.hpp"
 
+#include "impl/certificate.hpp"
 #include "impl/internals.hpp"
 #include "impl/websocket.hpp"
 
@@ -62,6 +64,11 @@ bool WebSocket::send(const byte *data, size_t size) {
 optional<string> WebSocket::remoteAddress() const {
 	auto tcpTransport = impl()->getTcpTransport();
 	return tcpTransport ? make_optional(tcpTransport->remoteAddress()) : nullopt;
+}
+
+shared_ptr<Certificate> WebSocket::getRemoteCertificate() const {
+	auto certificate = impl()->getRemoteCertificate();
+	return certificate ? std::make_shared<Certificate>(std::move(certificate)) : nullptr;
 }
 
 optional<string> WebSocket::path() const {

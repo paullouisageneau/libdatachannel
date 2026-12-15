@@ -57,6 +57,7 @@ struct WebSocket final : public Channel, public std::enable_shared_from_this<Web
 	shared_ptr<WsTransport> initWsTransport();
 	shared_ptr<TcpTransport> getTcpTransport() const;
 	shared_ptr<TlsTransport> getTlsTransport() const;
+	certificate_ptr getRemoteCertificate() const;
 	shared_ptr<WsTransport> getWsTransport() const;
 	shared_ptr<WsHandshake> getWsHandshake() const;
 
