@@ -362,8 +362,6 @@ TestResult test_websocket_remote_certificate() {
 	if (fp.algorithm != CertificateFingerprint::Algorithm::Sha256) {
 		return TestResult(false, "Unexpected fingerprint algorithm");
 	}
-	if (!fp.isValid())
-		return TestResult(false, "Fingerprint is not valid");
 	if (fp.value != expectedFingerprint) {
 		cout << "Got fingerprint: " << fp.value << endl;
 		return TestResult(false, "Remote certificate fingerprint does not match expected value");

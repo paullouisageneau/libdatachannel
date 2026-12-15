@@ -111,7 +111,7 @@ Certificate::Certificate(gnutls_x509_crt_t crt)
     : mCredentials(gnutls::new_credentials(), gnutls::free_credentials),
       mFingerprint(make_fingerprint(crt, CertificateFingerprint::Algorithm::Sha256)) {
 
-	gnutls::check(gnutls_certificate_set_x509_crt(*mCredentials, &crt, 1),
+	gnutls::check(gnutls_certificate_set_x509_trust(*mCredentials, &crt, 1),
 	              "Unable to set certificate in credentials");
 }
 
