@@ -39,6 +39,7 @@ public:
 	bool send(message_ptr message) override;
 
 	bool isClient() const { return mIsClient; }
+	certificate_ptr remoteCertificate() const;
 
 protected:
 	virtual void incoming(message_ptr message) override;
@@ -50,6 +51,9 @@ protected:
 
 	const optional<string> mHost;
 	const bool mIsClient;
+
+	mutable std::mutex mRemoteCertificateMutex;
+	certificate_ptr mRemoteCertificate;
 
 	Queue<message_ptr> mIncomingQueue;
 	std::atomic<int> mPendingRecvCount = 0;

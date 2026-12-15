@@ -107,6 +107,14 @@ Certificate::Certificate(gnutls_x509_crt_t crt, gnutls_x509_privkey_t privkey)
 	              "Unable to set certificate and key pair in credentials");
 }
 
+Certificate::Certificate(gnutls_x509_crt_t crt)
+    : mCredentials(gnutls::new_credentials(), gnutls::free_credentials),
+      mFingerprint(make_fingerprint(crt, CertificateFingerprint::Algorithm::Sha256)) {
+
+	gnutls::check(gnutls_certificate_set_x509_crt(*mCredentials, &crt, 1),
+	              "Unable to set certificate in credentials");
+}
+
 Certificate::Certificate(shared_ptr<gnutls_certificate_credentials_t> creds)
     : mCredentials(std::move(creds)),
       mFingerprint(make_fingerprint(*mCredentials, CertificateFingerprint::Algorithm::Sha256)) {}
@@ -227,6 +235,10 @@ string make_fingerprint(mbedtls_x509_crt *crt,
 Certificate::Certificate(shared_ptr<mbedtls_x509_crt> crt, shared_ptr<mbedtls_pk_context> pk)
     : mCrt(crt), mPk(pk),
       mFingerprint(make_fingerprint(crt.get(), CertificateFingerprint::Algorithm::Sha256)) {}
+
+Certificate::Certificate(shared_ptr<mbedtls_x509_crt> crt)
+    : mCrt(std::move(crt)),
+      mFingerprint(make_fingerprint(mCrt.get(), CertificateFingerprint::Algorithm::Sha256)) {}
 
 Certificate Certificate::FromString(string crt_pem, string key_pem) {
 	PLOG_DEBUG << "Importing certificate from PEM string (MbedTLS)";
@@ -566,6 +578,10 @@ Certificate Certificate::Generate(CertificateType type, const string &commonName
 Certificate::Certificate(shared_ptr<X509> x509, shared_ptr<EVP_PKEY> pkey,
                          std::vector<shared_ptr<X509>> chain)
     : mX509(std::move(x509)), mPKey(std::move(pkey)), mChain(std::move(chain)),
+      mFingerprint(make_fingerprint(mX509.get(), CertificateFingerprint::Algorithm::Sha256)) {}
+
+Certificate::Certificate(shared_ptr<X509> x509)
+    : mX509(std::move(x509)),
       mFingerprint(make_fingerprint(mX509.get(), CertificateFingerprint::Algorithm::Sha256)) {}
 
 std::tuple<X509 *, EVP_PKEY *> Certificate::credentials() const {

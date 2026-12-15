@@ -25,6 +25,8 @@ struct WebSocket;
 
 } // namespace impl
 
+class Certificate;
+
 class RTC_CPP_EXPORT WebSocket final : private CheshireCat<impl::WebSocket>, public Channel {
 public:
 	enum class State : int {
@@ -58,6 +60,7 @@ public:
 	optional<string> remoteAddress() const;
 	optional<string> path() const;
 	std::multimap<string, string, case_insensitive_less> requestHeaders() const;
+	shared_ptr<Certificate> getRemoteCertificate() const;
 
 private:
 	using CheshireCat<impl::WebSocket>::impl;

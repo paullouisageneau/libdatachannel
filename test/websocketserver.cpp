@@ -21,6 +21,7 @@
 
 using namespace rtc;
 using namespace std;
+using namespace std::chrono_literals;
 
 template <class T> weak_ptr<T> make_weak_ptr(shared_ptr<T> ptr) { return ptr; }
 
@@ -276,6 +277,97 @@ TestResult test_websocketserver_tls_concurrent_send_recv() {
 
 	server->stop();
 	this_thread::sleep_for(1s);
+
+	return TestResult(true);
+}
+
+TestResult test_websocket_remote_certificate() {
+	InitLogger(LogLevel::Warning);
+
+	const string keyPem =
+	    "-----BEGIN PRIVATE KEY-----\n"
+	    "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgT+En5ZWivA86tHPL\n"
+	    "LfbXZLQE2EDt69KM6ySAeJ8ujGqhRANCAAToW93UF2ffh/dfpw+01Ze5exEg5aK0\n"
+	    "KIrrBHop7tn4ZKD81OKqQjI+vLqKLuEBLAgtkrhd57/qeW0pD9U+yQXk\n"
+	    "-----END PRIVATE KEY-----\n";
+	const string certPem =
+	    "-----BEGIN CERTIFICATE-----\n"
+	    "MIICOjCCAd+gAwIBAgIUeNs2V6gG4e1dY+cFLqqsT27ExuIwCgYIKoZIzj0EAwIw\n"
+	    "cjELMAkGA1UEBhMCRlIxEjAQBgNVBAgMCU9jY2l0YW5pZTERMA8GA1UEBwwIVG91\n"
+	    "bG91c2UxHDAaBgNVBAoME2xpYmRhdGFjaGFubmVsIHRlc3QxHjAcBgNVBAMMFXdl\n"
+	    "YnNvY2tldC5leGFtcGxlLmNvbTAeFw0yNjEyMTUxNTU5MzhaFw0zNjEyMTIxNTU5\n"
+	    "MzhaMHIxCzAJBgNVBAYTAkZSMRIwEAYDVQQIDAlPY2NpdGFuaWUxETAPBgNVBAcM\n"
+	    "CFRvdWxvdXNlMRwwGgYDVQQKDBNsaWJkYXRhY2hhbm5lbCB0ZXN0MR4wHAYDVQQD\n"
+	    "DBV3ZWJzb2NrZXQuZXhhbXBsZS5jb20wWTATBgcqhkjOPQIBBggqhkjOPQMBBwNC\n"
+	    "AAToW93UF2ffh/dfpw+01Ze5exEg5aK0KIrrBHop7tn4ZKD81OKqQjI+vLqKLuEB\n"
+	    "LAgtkrhd57/qeW0pD9U+yQXko1MwUTAdBgNVHQ4EFgQUBK1lwk32WEBSFhMGbwc4\n"
+	    "eqd+Y7EwHwYDVR0jBBgwFoAUBK1lwk32WEBSFhMGbwc4eqd+Y7EwDwYDVR0TAQH/\n"
+	    "BAUwAwEB/zAKBggqhkjOPQQDAgNJADBGAiEAx6/Kicgl7VEvueYEYba+KoW42Lrp\n"
+	    "6zzd+6xmugsMcWsCIQDadJ48JpijQw55JfbwxDBwa0hZljgmVGQ7rH3YGwIKwA==\n"
+	    "-----END CERTIFICATE-----\n";
+	const string expectedFingerprint =
+	    "CE:7E:1D:A8:E8:A8:E3:03:4B:08:FA:0A:18:D4:6E:34:AE:18:95:65:ED:3D:CA:3F:2F:27:2A:08:"
+	    "4A:94:32:D8";
+
+	WebSocketServer::Configuration serverConfig;
+	serverConfig.port = 48083;
+	serverConfig.enableTls = true;
+	serverConfig.certificatePemFile = certPem;
+	serverConfig.keyPemFile = keyPem;
+	serverConfig.bindAddress = "127.0.0.1";
+	WebSocketServer server(std::move(serverConfig));
+
+	shared_ptr<WebSocket> serverClient;
+	server.onClient([&serverClient](shared_ptr<WebSocket> incoming) {
+		serverClient = incoming;
+		incoming->onMessage([](variant<binary, string>) {});
+	});
+
+	WebSocket::Configuration config;
+	config.disableTlsVerification = true;
+	WebSocket ws(std::move(config));
+
+	shared_ptr<Certificate> certAtOpen;
+	shared_ptr<Certificate> certAtConnected;
+	atomic<bool> opened = false;
+
+	ws.onOpen([&]() {
+		certAtOpen = ws.getRemoteCertificate();
+		opened = true;
+	});
+	ws.onError([](string error) { cout << "WebSocket: Error: " << error << endl; });
+
+	ws.open("wss://localhost:48083/");
+
+	int attempts = 15;
+	while (!opened && attempts--)
+		this_thread::sleep_for(1s);
+
+	if (!opened)
+		return TestResult(false, "WebSocket is not open");
+
+	certAtConnected = ws.getRemoteCertificate();
+
+	ws.close();
+	this_thread::sleep_for(500ms);
+	server.stop();
+	this_thread::sleep_for(500ms);
+
+	if (!certAtOpen)
+		return TestResult(false, "No remote certificate available at onOpen");
+	if (!certAtConnected)
+		return TestResult(false, "No remote certificate available after connection");
+
+	auto fp = certAtOpen->fingerprint();
+	if (fp.algorithm != CertificateFingerprint::Algorithm::Sha256) {
+		return TestResult(false, "Unexpected fingerprint algorithm");
+	}
+	if (!fp.isValid())
+		return TestResult(false, "Fingerprint is not valid");
+	if (fp.value != expectedFingerprint) {
+		cout << "Got fingerprint: " << fp.value << endl;
+		return TestResult(false, "Remote certificate fingerprint does not match expected value");
+	}
 
 	return TestResult(true);
 }
