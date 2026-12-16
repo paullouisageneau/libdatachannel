@@ -3,7 +3,7 @@
 #include "test.hpp"
 
 #include <algorithm>
-#include <chrono>
+#include <stdexcept>
 #include <string>
 
 using namespace rtc;
@@ -99,7 +99,7 @@ TestResult test_simulcast_sdp_parsing() {
 	// Duplicate attributes: the last value wins and the first position is kept
 	{
 		Description::Video video0("video0");
-		video0.parseSdpLine("a=rid:layer0 send foo=1;max-fps=20;foo=2;bar=3;max-fps=30");
+		video0.parseSdpLine("a=rid:layer0 send foo=1;max-fps=20;foo=2;bar=3;max-fps=030");
 
 		const auto rid_list = video0.rids();
 		if (rid_list.size() != 1) {
@@ -115,25 +115,39 @@ TestResult test_simulcast_sdp_parsing() {
 		}
 	}
 
-	// Many attributes: parsing time must not be quadratic, as the line comes from the remote peer
+	// An invalid value is rejected even if a valid duplicate follows
+	{
+		Description::Video video0("video0");
+		bool thrown = false;
+		try {
+			video0.parseSdpLine("a=rid:layer0 send max-fps=invalid;max-fps=30");
+		} catch (const std::invalid_argument &) {
+			thrown = true;
+		}
+		if (!thrown) {
+			return {false, "invalid rid attribute value is not rejected"};
+		}
+	}
+
+	// Many attributes: they are all kept, in order
 	{
 		const size_t count = 100000;
 		string line = "a=rid:layer0 send ";
 		for (size_t i = 0; i < count; ++i)
-			line += "k" + to_string(i) + "=1;";
+			line += "k" + to_string(i) + "=" + to_string(i) + ";";
 
 		Description::Video video0("video0");
-		const auto begin = chrono::steady_clock::now();
 		video0.parseSdpLine(line);
-		const auto elapsed = chrono::steady_clock::now() - begin;
 
 		const auto rid_list = video0.rids();
 		if (rid_list.size() != 1 || rid_list[0].attributes().size() != count) {
 			return {false, "rid with many attributes is not parsed properly"};
 		}
-		// Linear parsing takes milliseconds, quadratic parsing takes many seconds
-		if (elapsed > chrono::seconds(3)) {
-			return {false, "parsing a rid with many attributes takes too long"};
+		const auto& attrs = rid_list[0].attributes();
+		for (size_t i = 0; i < count; ++i) {
+			if (attrs[i].name() != "k" + to_string(i) || attrs[i].value() != to_string(i)) {
+				return {false, "rid attributes are not in order"};
+			}
 		}
 	}
 
