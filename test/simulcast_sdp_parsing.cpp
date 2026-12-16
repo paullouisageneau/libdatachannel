@@ -2,6 +2,10 @@
 #include "rtc/description.hpp"
 #include "test.hpp"
 
+#include <algorithm>
+#include <chrono>
+#include <string>
+
 using namespace rtc;
 using namespace std;
 
@@ -89,6 +93,47 @@ TestResult test_simulcast_sdp_parsing() {
 			!check_attribute(attrs1, "max-br", "1500000") ||
 			!check_attribute(attrs1, "foo", "bar")) {
 			return {false, "rid layer1 has invalid attributes"};
+		}
+	}
+
+	// Duplicate attributes: the last value wins and the first position is kept
+	{
+		Description::Video video0("video0");
+		video0.parseSdpLine("a=rid:layer0 send foo=1;max-fps=20;foo=2;bar=3;max-fps=30");
+
+		const auto rid_list = video0.rids();
+		if (rid_list.size() != 1) {
+			return {false, "invalid rid list size"};
+		}
+
+		const auto& attrs = rid_list[0].attributes();
+		if (attrs.size() != 3 ||
+			attrs[0].name() != "foo" || attrs[0].value() != "2" ||
+			attrs[1].name() != "max-fps" || attrs[1].value() != "30" ||
+			attrs[2].name() != "bar" || attrs[2].value() != "3") {
+			return {false, "duplicate rid attributes are not merged properly"};
+		}
+	}
+
+	// Many attributes: parsing time must not be quadratic, as the line comes from the remote peer
+	{
+		const size_t count = 100000;
+		string line = "a=rid:layer0 send ";
+		for (size_t i = 0; i < count; ++i)
+			line += "k" + to_string(i) + "=1;";
+
+		Description::Video video0("video0");
+		const auto begin = chrono::steady_clock::now();
+		video0.parseSdpLine(line);
+		const auto elapsed = chrono::steady_clock::now() - begin;
+
+		const auto rid_list = video0.rids();
+		if (rid_list.size() != 1 || rid_list[0].attributes().size() != count) {
+			return {false, "rid with many attributes is not parsed properly"};
+		}
+		// Linear parsing takes milliseconds, quadratic parsing takes many seconds
+		if (elapsed > chrono::seconds(3)) {
+			return {false, "parsing a rid with many attributes takes too long"};
 		}
 	}
 
