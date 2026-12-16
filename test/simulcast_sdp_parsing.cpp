@@ -2,6 +2,10 @@
 #include "rtc/description.hpp"
 #include "test.hpp"
 
+#include <algorithm>
+#include <stdexcept>
+#include <string>
+
 using namespace rtc;
 using namespace std;
 
@@ -89,6 +93,61 @@ TestResult test_simulcast_sdp_parsing() {
 			!check_attribute(attrs1, "max-br", "1500000") ||
 			!check_attribute(attrs1, "foo", "bar")) {
 			return {false, "rid layer1 has invalid attributes"};
+		}
+	}
+
+	// Duplicate attributes: the last value wins and the first position is kept
+	{
+		Description::Video video0("video0");
+		video0.parseSdpLine("a=rid:layer0 send foo=1;max-fps=20;foo=2;bar=3;max-fps=030");
+
+		const auto rid_list = video0.rids();
+		if (rid_list.size() != 1) {
+			return {false, "invalid rid list size"};
+		}
+
+		const auto& attrs = rid_list[0].attributes();
+		if (attrs.size() != 3 ||
+			attrs[0].name() != "foo" || attrs[0].value() != "2" ||
+			attrs[1].name() != "max-fps" || attrs[1].value() != "30" ||
+			attrs[2].name() != "bar" || attrs[2].value() != "3") {
+			return {false, "duplicate rid attributes are not merged properly"};
+		}
+	}
+
+	// An invalid value is rejected even if a valid duplicate follows
+	{
+		Description::Video video0("video0");
+		bool thrown = false;
+		try {
+			video0.parseSdpLine("a=rid:layer0 send max-fps=invalid;max-fps=30");
+		} catch (const std::invalid_argument &) {
+			thrown = true;
+		}
+		if (!thrown) {
+			return {false, "invalid rid attribute value is not rejected"};
+		}
+	}
+
+	// Many attributes: they are all kept, in order
+	{
+		const size_t count = 100000;
+		string line = "a=rid:layer0 send ";
+		for (size_t i = 0; i < count; ++i)
+			line += "k" + to_string(i) + "=" + to_string(i) + ";";
+
+		Description::Video video0("video0");
+		video0.parseSdpLine(line);
+
+		const auto rid_list = video0.rids();
+		if (rid_list.size() != 1 || rid_list[0].attributes().size() != count) {
+			return {false, "rid with many attributes is not parsed properly"};
+		}
+		const auto& attrs = rid_list[0].attributes();
+		for (size_t i = 0; i < count; ++i) {
+			if (attrs[i].name() != "k" + to_string(i) || attrs[i].value() != to_string(i)) {
+				return {false, "rid attributes are not in order"};
+			}
 		}
 	}
 
