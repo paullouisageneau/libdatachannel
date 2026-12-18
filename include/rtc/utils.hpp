@@ -125,12 +125,8 @@ public:
 private:
 	void set(std::function<void(Args...)> func) override {
 		synchronized_callback<Args...>::set(func);
-		if (func) {
-			if (stored) {
-				std::apply(func, std::move(*stored));
-				stored.reset();
-			}
-		} else {
+		if (func && stored) {
+			std::apply(func, std::move(*stored));
 			stored.reset();
 		}
 	}
