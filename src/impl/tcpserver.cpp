@@ -19,7 +19,48 @@
 #include <unistd.h>
 #endif
 
+#include <cerrno>
+#include <chrono>
+#include <thread>
+
 namespace rtc::impl {
+
+namespace {
+
+// accept() failed because the process or the system is out of descriptors or memory
+bool isResourceError(int err) {
+#ifdef _WIN32
+	return err == WSAEMFILE || err == WSAENOBUFS;
+#else
+	return err == EMFILE || err == ENFILE || err == ENOBUFS || err == ENOMEM;
+#endif
+}
+
+// accept() failed because of the pending connection, not the server: try the next one
+bool isTransientError(int err) {
+	if (err == SEAGAIN || err == SEWOULDBLOCK || err == SEINTR || err == SECONNRESET)
+		return true;
+#ifdef _WIN32
+	return false;
+#else
+	// Linux passes pending network errors of the new connection on to accept(), see accept(2)
+	switch (err) {
+	case ECONNABORTED:
+	case EPROTO:
+	case ENETDOWN:
+	case ENETUNREACH:
+	case EHOSTDOWN:
+	case EHOSTUNREACH:
+	case ENOPROTOOPT:
+	case EOPNOTSUPP:
+		return true;
+	default:
+		return false;
+	}
+#endif
+}
+
+} // namespace
 
 TcpServer::TcpServer(uint16_t port, const char *bindAddress) {
 	PLOG_DEBUG << "Initializing TCP server";
@@ -72,8 +113,13 @@ shared_ptr<TcpTransport> TcpServer::accept() {
 					PLOG_WARNING << e.what();
 					::closesocket(incomingSock);
 				}
-			} else if (sockerrno != SEAGAIN && sockerrno != SEWOULDBLOCK) {
-				PLOG_ERROR << "TCP server failed, errno=" << sockerrno;
+			} else if (int err = sockerrno; isResourceError(err)) {
+				// Out of descriptors or memory: retry once some have been released
+				PLOG_WARNING << "TCP server failed to accept a connection, errno=" << err;
+				lock.unlock();
+				std::this_thread::sleep_for(std::chrono::milliseconds(100));
+			} else if (!isTransientError(err)) {
+				PLOG_ERROR << "TCP server failed, errno=" << err;
 				throw std::runtime_error("TCP server failed");
 			}
 		}

@@ -127,6 +127,8 @@ string GetHttpErrorName(int responseCode) {
 		return "Method Not Allowed";
 	case 426:
 		return "Upgrade Required";
+	case 431:
+		return "Request Header Fields Too Large";
 	case 500:
 		return "Internal Server Error";
 	default:
