@@ -27,6 +27,9 @@ TestResult test_connectivity_fail_on_wrong_fingerprint();
 TestResult test_remote_candidate_after_close();
 TestResult test_dtls_startup_after_remote_description();
 TestResult test_pem();
+#if USE_OPENSSL
+TestResult test_pem_error_queue();
+#endif
 TestResult test_negotiated();
 TestResult test_reliability();
 TestResult test_simulcast_sdp_generation();
@@ -108,6 +111,9 @@ static const vector<Test> tests = {
     Test("WebRTC broken fingerprint", test_connectivity_fail_on_wrong_fingerprint),
     Test("WebRTC remote candidate after close", test_remote_candidate_after_close),
     Test("pem", test_pem),
+#if USE_OPENSSL
+    Test("PEM import error queue", test_pem_error_queue),
+#endif
     // TODO: Temporarily disabled as the Open Relay TURN server is unreliable
     // Test("WebRTC TURN connectivity", test_turn_connectivity),
     Test("WebRTC negotiated DataChannel", test_negotiated),

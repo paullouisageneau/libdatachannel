@@ -396,6 +396,7 @@ Certificate::credentials() const {
 
 #include <openssl/bn.h>
 #include <openssl/ec.h>
+#include <openssl/err.h>
 #include <openssl/rsa.h>
 
 namespace {
@@ -404,6 +405,18 @@ namespace {
 int dummy_pass_cb(char *buf, int size, int /*rwflag*/, void *u) {
 	const char *pass = static_cast<char *>(u);
 	return snprintf(buf, size, "%s", pass);
+}
+
+std::vector<shared_ptr<X509>> read_chain(BIO *bio) {
+	std::vector<shared_ptr<X509>> chain;
+	// The final read reports PEM_R_NO_START_LINE even for a valid chain.
+	ERR_set_mark();
+	while (auto extra =
+	           shared_ptr<X509>(PEM_read_bio_X509(bio, nullptr, nullptr, nullptr), X509_free)) {
+		chain.push_back(std::move(extra));
+	}
+	ERR_pop_to_mark();
+	return chain;
 }
 
 } // namespace
@@ -418,11 +431,7 @@ Certificate Certificate::FromString(string crt_pem, string key_pem) {
 		BIO_free(bio);
 		throw std::invalid_argument("Unable to import PEM certificate");
 	}
-	std::vector<shared_ptr<X509>> chain;
-	while (auto extra =
-	           shared_ptr<X509>(PEM_read_bio_X509(bio, nullptr, nullptr, nullptr), X509_free)) {
-		chain.push_back(std::move(extra));
-	}
+	auto chain = read_chain(bio);
 	BIO_free(bio);
 
 	bio = BIO_new(BIO_s_mem());
@@ -449,11 +458,7 @@ Certificate Certificate::FromFile(const string &crt_pem_file, const string &key_
 		BIO_free(bio);
 		throw std::invalid_argument("Unable to import PEM certificate from file");
 	}
-	std::vector<shared_ptr<X509>> chain;
-	while (auto extra =
-	           shared_ptr<X509>(PEM_read_bio_X509(bio, nullptr, nullptr, nullptr), X509_free)) {
-		chain.push_back(std::move(extra));
-	}
+	auto chain = read_chain(bio);
 	BIO_free(bio);
 
 	bio = openssl::BIO_new_from_file(key_pem_file);
