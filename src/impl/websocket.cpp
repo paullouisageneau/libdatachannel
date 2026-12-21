@@ -143,6 +143,10 @@ void WebSocket::close() {
 	if (s == State::Connecting || s == State::Open) {
 		PLOG_VERBOSE << "Closing WebSocket";
 		changeState(State::Closing);
+
+		// Release a thread waiting in incoming() for room in the receive queue
+		mRecvQueue.stop();
+
 		if (auto transport = std::atomic_load(&mWsTransport))
 			transport->stop();
 		else
