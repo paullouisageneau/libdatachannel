@@ -487,6 +487,12 @@ shared_ptr<TlsTransport> WebSocket::getTlsTransport() const {
 	return std::atomic_load(&mTlsTransport);
 }
 
+certificate_ptr WebSocket::getRemoteCertificate() const {
+	if (auto transport = getTlsTransport())
+		return transport->remoteCertificate();
+	return nullptr;
+}
+
 shared_ptr<WsTransport> WebSocket::getWsTransport() const {
 	return std::atomic_load(&mWsTransport);
 }

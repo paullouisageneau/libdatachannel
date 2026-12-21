@@ -31,12 +31,15 @@ public:
 
 #if USE_GNUTLS
 	Certificate(gnutls_x509_crt_t crt, gnutls_x509_privkey_t privkey);
+	explicit Certificate(gnutls_x509_crt_t crt);
 	gnutls_certificate_credentials_t credentials() const;
 #elif USE_MBEDTLS
 	Certificate(shared_ptr<mbedtls_x509_crt> crt, shared_ptr<mbedtls_pk_context> pk);
+	explicit Certificate(shared_ptr<mbedtls_x509_crt> crt);
 	std::tuple<shared_ptr<mbedtls_x509_crt>, shared_ptr<mbedtls_pk_context>> credentials() const;
 #else // OPENSSL
 	Certificate(shared_ptr<X509> x509, shared_ptr<EVP_PKEY> pkey, std::vector<shared_ptr<X509>> chain = {});
+	explicit Certificate(shared_ptr<X509> x509);
 	std::tuple<X509 *, EVP_PKEY *> credentials() const;
 	std::vector<X509 *> chain() const;
 #endif

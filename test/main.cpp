@@ -66,6 +66,7 @@ TestResult test_capi_track();
 TestResult test_websocket();
 TestResult test_websocketserver();
 TestResult test_websocketserver_tls_concurrent_send_recv();
+TestResult test_websocket_remote_certificate();
 TestResult test_capi_websocketserver();
 size_t benchmark(chrono::milliseconds duration);
 
@@ -151,6 +152,7 @@ static const vector<Test> tests = {
     Test("WebSocketServer", test_websocketserver),
     Test("WebSocketServer TLS concurrent send and receive",
          test_websocketserver_tls_concurrent_send_recv),
+    Test("WebSocket remote certificate", test_websocket_remote_certificate),
 #endif
     Test("Cleanup", test_cleanup),
     // C API tests

@@ -13,6 +13,7 @@
 #include "common.hpp"
 #include "global.hpp"
 //
+#include "certificate.hpp"
 #include "datachannel.hpp"
 #include "iceudpmuxlistener.hpp"
 #include "peerconnection.hpp"
