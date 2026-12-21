@@ -100,6 +100,10 @@ TestResult test_capi_cleanup() {
 	}
 }
 
+TestResult test_capi_media_interceptor_one_track();
+TestResult test_capi_media_interceptor_two_tracks();
+TestResult test_capi_cleanup_live_callbacks();
+
 static const vector<Test> tests = {
     // C++ API tests
     Test("Certificate generation with small thread pool", test_certificate_small_thread_pool),
@@ -162,6 +166,13 @@ static const vector<Test> tests = {
     Test("WebSocketServer C API", test_capi_websocketserver),
 #endif
     Test("C API cleanup", test_capi_cleanup),
+#if RTC_ENABLE_MEDIA
+    Test("C API media interceptor", test_capi_media_interceptor_one_track),
+    // On a build without the fix, this one crashes the runner: keep it after the one-track test
+    Test("C API media interceptor with two tracks", test_capi_media_interceptor_two_tracks),
+#endif
+    // Last: on failure, a deadlocked rtcCleanup() keeps the C API locked
+    Test("C API cleanup with live callbacks", test_capi_cleanup_live_callbacks),
 };
 
 int main(int argc, char **argv) {
