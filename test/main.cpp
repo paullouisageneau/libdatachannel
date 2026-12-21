@@ -26,6 +26,11 @@ TestResult test_connectivity();
 TestResult test_connectivity_fail_on_wrong_fingerprint();
 TestResult test_remote_candidate_after_close();
 TestResult test_dtls_startup_after_remote_description();
+#if !defined(_WIN32)
+TestResult test_dtls_handshake_loss();
+TestResult test_dtls_handshake_idle();
+TestResult test_dtls_srtp_handshake_loss();
+#endif
 TestResult test_pem();
 TestResult test_negotiated();
 TestResult test_reliability();
@@ -107,6 +112,13 @@ static const vector<Test> tests = {
     Test("WebRTC connectivity", test_connectivity),
     Test("WebRTC broken fingerprint", test_connectivity_fail_on_wrong_fingerprint),
     Test("WebRTC remote candidate after close", test_remote_candidate_after_close),
+#if !defined(_WIN32)
+    Test("DTLS handshake under packet loss", test_dtls_handshake_loss),
+    Test("DTLS handshake while waiting for the peer", test_dtls_handshake_idle),
+#if RTC_ENABLE_MEDIA
+    Test("DTLS-SRTP handshake under packet loss", test_dtls_srtp_handshake_loss),
+#endif
+#endif
     Test("pem", test_pem),
     // TODO: Temporarily disabled as the Open Relay TURN server is unreliable
     // Test("WebRTC TURN connectivity", test_turn_connectivity),
