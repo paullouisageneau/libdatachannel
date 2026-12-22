@@ -25,6 +25,10 @@ using namespace chrono_literals;
 
 namespace {
 
+// Longer than the library's own deadlines, about 30 s for the DTLS handshake and 35 s for the SCTP
+// association, so a slow startup ends connected or failed instead of timing out here
+const auto startupTimeout = 40s;
+
 struct ConnectionState {
 	mutex lock;
 	condition_variable changed;
@@ -132,7 +136,7 @@ void runDelayedAnswer(bool invalidFingerprint) {
 	this_thread::sleep_for(50ms);
 	offerer.setRemoteDescription(invalidFingerprint ? corruptFingerprint(*answer) : *answer);
 
-	if (!waitFor(offererState, 10s, [invalidFingerprint](const ConnectionState &state) {
+	if (!waitFor(offererState, startupTimeout, [invalidFingerprint](const ConnectionState &state) {
 		    return state.failed || state.closed ||
 		           (state.connected && (invalidFingerprint || state.channelOpen));
 	    }))
@@ -148,7 +152,7 @@ void runDelayedAnswer(bool invalidFingerprint) {
 	}
 
 	if (!invalidFingerprint) {
-		if (!waitFor(answererState, 10s, [](const ConnectionState &state) {
+		if (!waitFor(answererState, startupTimeout, [](const ConnectionState &state) {
 			    return state.connected || state.failed || state.closed;
 		    }))
 			throw runtime_error("Answerer did not finish DTLS startup");
