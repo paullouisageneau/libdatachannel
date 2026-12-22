@@ -27,35 +27,77 @@ void RtcpSrReporter::setNeedsToReport() {
 	// Dummy
 }
 
-uint32_t RtcpSrReporter::lastReportedTimestamp() const { return mLastReportedTimestamp; }
+uint32_t RtcpSrReporter::lastReportedTimestamp() const {
+	std::lock_guard lock(mMutex);
+	return mLastReportedTimestamp;
+}
+
+void RtcpSrReporter::incoming(message_vector &messages, const message_callback &send) {
+	for (const auto &message : messages) {
+		if (message->type != Message::Control)
+			continue;
+
+		size_t offset = 0;
+		while (offset + sizeof(RtcpHeader) <= message->size()) {
+			auto header = reinterpret_cast<const RtcpHeader *>(message->data() + offset);
+			size_t length = header->lengthInBytes();
+			if (length == 0 || offset + length > message->size())
+				break;
+
+			// RFC 6051 Section 3.2: RTCP-SR-REQ (PT=205 RTPFB, FMT=5)
+			if (header->payloadType() == 205 && header->reportCount() == 5 &&
+			    length >= sizeof(RtcpFbHeader)) {
+				auto fb = reinterpret_cast<const RtcpFbHeader *>(message->data() + offset);
+				if (fb->mediaSourceSSRC() == rtpConfig->ssrc) {
+					message_ptr sr;
+					{
+						std::lock_guard lock(mMutex);
+						sr = getSenderReport(mLastRtpTimestamp);
+						mLastReportedTimestamp = mLastRtpTimestamp;
+						mLastReportTime = std::chrono::steady_clock::now();
+					}
+					send(std::move(sr));
+				}
+			}
+
+			offset += length;
+		}
+	}
+}
 
 void RtcpSrReporter::outgoing(message_vector &messages, const message_callback &send) {
 	if (messages.empty())
 		return;
 
-	uint32_t timestamp = 0;
-	for (const auto &message : messages) {
-		if (message->type == Message::Control)
-			continue;
+	message_ptr sr;
+	{
+		std::lock_guard lock(mMutex);
+		for (const auto &message : messages) {
+			if (message->type == Message::Control)
+				continue;
 
-		if (message->size() < sizeof(RtpHeader))
-			continue;
+			if (message->size() < sizeof(RtpHeader))
+				continue;
 
-		auto header = reinterpret_cast<RtpHeader *>(message->data());
-		if(header->ssrc() != rtpConfig->ssrc)
-			continue;
+			auto header = reinterpret_cast<RtpHeader *>(message->data());
+			if (header->ssrc() != rtpConfig->ssrc)
+				continue;
 
-		timestamp = header->timestamp();
+			mLastRtpTimestamp = header->timestamp();
 
-		addToReport(header, message->size());
+			addToReport(header, message->size());
+		}
+
+		auto now = std::chrono::steady_clock::now();
+		if (now >= mLastReportTime + 1s) {
+			sr = getSenderReport(mLastRtpTimestamp);
+			mLastReportedTimestamp = mLastRtpTimestamp;
+			mLastReportTime = now;
+		}
 	}
 
-	auto now = std::chrono::steady_clock::now();
-	if (now >= mLastReportTime + 1s) {
-		send(getSenderReport(timestamp));
-		mLastReportedTimestamp = timestamp;
-		mLastReportTime = now;
-	}
+	if (sr)
+		send(std::move(sr));
 }
 
 void RtcpSrReporter::addToReport(RtpHeader *header, size_t size) {
