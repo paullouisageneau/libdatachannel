@@ -104,6 +104,9 @@ void DataChannel::close() {
 	}
 
 	if (!mIsClosed.exchange(true)) {
+		// Release a thread waiting in incoming() for room in the receive queue
+		mRecvQueue.stop();
+
 		if (transport && mStream.has_value())
 			transport->closeStream(mStream.value());
 
