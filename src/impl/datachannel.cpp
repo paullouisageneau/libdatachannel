@@ -107,6 +107,7 @@ void DataChannel::close() {
 		if (transport && mStream.has_value())
 			transport->closeStream(mStream.value());
 
+		mRecvQueue.stop();
 		triggerClosed();
 		resetCallbacks();
 	}	
