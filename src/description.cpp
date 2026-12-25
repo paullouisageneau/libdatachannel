@@ -18,6 +18,7 @@
 #include <cctype>
 #include <chrono>
 #include <iostream>
+#include <map>
 #include <random>
 #include <sstream>
 #include <unordered_map>
@@ -920,29 +921,31 @@ void Description::Entry::parseSdpLine(string_view line) {
 			const auto& rid = list[0];
 			const auto& direction = list[1];
 
-			auto builder = RidBuilder(rid);
+			// The attributes come from the remote peer and there might be a lot of them, so index
+			// them by name. Use an ordered map as the peer could forge hash collisions.
+			// If an attribute is repeated, the last value wins.
+			std::vector<RidAttribute> attributes;
+			std::map<string, size_t> attributeIndexes;
 
 			if (list.size() >= 3) {
-				const auto attr_list_parsed = parse_attr_list(list[2]);
-				for (const auto& [attr_key, attr_value] : attr_list_parsed) {
-					if (attr_key == "max-width") {
-						builder.max_width(to_integer<uint32_t>(attr_value));
-					} else if (attr_key == "max-height") {
-						builder.max_height(to_integer<uint32_t>(attr_value));
-					} else if (attr_key == "max-br") {
-						builder.max_br(to_integer<uint32_t>(attr_value));
-					} else if (attr_key == "max-fps") {
-						builder.max_fps(to_integer<uint32_t>(attr_value));
-					} else {
-						builder.custom(attr_key, attr_value);
-					}
+				for (auto &[attr_key, attr_value] : parse_attr_list(list[2])) {
+					if (attr_key == "max-width" || attr_key == "max-height" ||
+					    attr_key == "max-br" || attr_key == "max-fps")
+						attr_value = std::to_string(to_integer<uint32_t>(attr_value));
+
+					const auto [it, inserted] =
+					    attributeIndexes.emplace(attr_key, attributes.size());
+					if (inserted)
+						attributes.emplace_back(std::move(attr_key), std::move(attr_value));
+					else
+						attributes[it->second].value(std::move(attr_value));
 				}
 			}
 
 			// TODO - we don't store direction anywhere for now
 			(void) direction;
 
-			addRid(builder.build());
+			addRid(Rid(rid, std::move(attributes)));
 		} else {
 			mAttributes.emplace_back(attr);
 		}
