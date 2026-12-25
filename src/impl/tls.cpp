@@ -67,6 +67,20 @@ gnutls_datum_t make_datum(char *data, size_t size) {
 	return datum;
 }
 
+namespace {
+
+thread_local int transportErrno = 0;
+
+int transport_errno_func(gnutls_transport_ptr_t) { return transportErrno; }
+
+} // namespace
+
+void set_transport_errno_function(gnutls_session_t session) {
+	gnutls_transport_set_errno_function(session, transport_errno_func);
+}
+
+void set_transport_errno(int err) { transportErrno = err; }
+
 } // namespace rtc::gnutls
 
 #elif USE_MBEDTLS
