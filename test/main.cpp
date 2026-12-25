@@ -67,6 +67,12 @@ TestResult test_websocket();
 TestResult test_websocketserver();
 TestResult test_websocketserver_tls_concurrent_send_recv();
 TestResult test_capi_websocketserver();
+#if !defined(_WIN32)
+TestResult test_websocket_frame_length();
+TestResult test_websocket_large_message();
+TestResult test_websocket_handshake_limit();
+TestResult test_websocket_server_descriptor_exhaustion();
+#endif
 size_t benchmark(chrono::milliseconds duration);
 
 void test_benchmark() {
@@ -151,6 +157,12 @@ static const vector<Test> tests = {
     Test("WebSocketServer", test_websocketserver),
     Test("WebSocketServer TLS concurrent send and receive",
          test_websocketserver_tls_concurrent_send_recv),
+#if !defined(_WIN32)
+    Test("WebSocket frame length validation", test_websocket_frame_length),
+    Test("WebSocket large message", test_websocket_large_message),
+    Test("WebSocket handshake size limit", test_websocket_handshake_limit),
+    Test("WebSocketServer descriptor exhaustion", test_websocket_server_descriptor_exhaustion),
+#endif
 #endif
     Test("Cleanup", test_cleanup),
     // C API tests
