@@ -597,6 +597,10 @@ if(NOT NO_TESTS)
 
 	target_include_directories(datachannel-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 	target_link_libraries(datachannel-tests datachannel Threads::Threads)
+	if(NOT USE_GNUTLS AND NOT USE_MBEDTLS)
+		target_compile_definitions(datachannel-tests PRIVATE USE_OPENSSL=1)
+		target_link_libraries(datachannel-tests OpenSSL::Crypto)
+	endif()
 
 	# Benchmark
 	if(CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")

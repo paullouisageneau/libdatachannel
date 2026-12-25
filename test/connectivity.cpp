@@ -9,6 +9,10 @@
 #include "rtc/rtc.hpp"
 #include "test.hpp"
 
+#if USE_OPENSSL
+#include <openssl/err.h>
+#endif
+
 #include <atomic>
 #include <chrono>
 #include <iostream>
@@ -376,6 +380,32 @@ const char* cert_pem =
 "zfHHWlO7xSDTzdyoxzroFdwy+gIhAKmZizEVvDlBiIe+3ptCArU3dbp+bzLynTcr\n"
 "Ma9ayzQy\n"
 "-----END CERTIFICATE-----\n";
+
+#if USE_OPENSSL
+TestResult test_pem_error_queue() {
+	Configuration config;
+	config.certificatePemFile = cert_pem;
+	config.keyPemFile = key_pem;
+
+	ERR_clear_error();
+	PeerConnection pc(config);
+	if (ERR_peek_error())
+		return TestResult(false, "PEM import left an OpenSSL error");
+
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+	ERR_raise(ERR_LIB_USER, 1);
+#else
+	ERR_put_error(ERR_LIB_USER, 0, 1, __FILE__, __LINE__);
+#endif
+	auto previous = ERR_peek_error();
+	config.certificatePemFile = string(cert_pem) + cert_pem;
+	PeerConnection chained(config);
+	if (ERR_get_error() != previous || ERR_peek_error())
+		return TestResult(false, "PEM chain import changed the caller's OpenSSL error queue");
+
+	return TestResult(true);
+}
+#endif
 
 TestResult test_pem() {
 	InitLogger(LogLevel::Debug);
