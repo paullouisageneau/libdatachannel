@@ -104,6 +104,9 @@ void DataChannel::close() {
 	}
 
 	if (!mIsClosed.exchange(true)) {
+		// Release an incoming message blocked on a full queue before closing the stream.
+		mRecvQueue.stop();
+
 		if (transport && mStream.has_value())
 			transport->closeStream(mStream.value());
 
