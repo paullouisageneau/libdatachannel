@@ -1664,6 +1664,16 @@ int rtcGetLastTrackSenderReportTimestamp(int id, uint32_t *timestamp) {
 	});
 }
 
+int rtcSetTrackSrAnchor(int id, uint32_t rtpTs, int64_t monoUs, uint32_t clockRate) {
+	return wrap([&] {
+		if (clockRate == 0)
+			return RTC_ERR_INVALID;
+		auto time = std::chrono::steady_clock::time_point(std::chrono::microseconds(monoUs));
+		getRtcpSrReporter(id)->setAnchor(rtpTs, time, clockRate);
+		return RTC_ERR_SUCCESS;
+	});
+}
+
 int rtcGetTrackRtcpSyncTimestamps(int tr, uint64_t *rtpTimestamp, uint64_t *ntpTimestamp) {
 	return wrap([&] {
 		auto session = getRtcpReceivingSession(tr);

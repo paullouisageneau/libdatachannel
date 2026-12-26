@@ -37,6 +37,7 @@ TestResult test_video_layers_allocation();
 TestResult test_fir_sdp();
 TestResult test_fir_offer_yes_answer_yes();
 TestResult test_rtx_attribute();
+TestResult test_rtcp_sr_anchor();
 TestResult test_rtx_description_addrtx();
 TestResult test_rtx_description_addrtx_no_audio();
 TestResult test_rtx_dropped_packet();
@@ -120,6 +121,7 @@ static const vector<Test> tests = {
     Test("RTX Description::addRtx", test_rtx_description_addrtx),
     Test("RTX Description::addRtx audio=false", test_rtx_description_addrtx_no_audio),
     Test("RTX negotiation fallback", test_rtx_attribute),
+    Test("RTCP SR anchor", test_rtcp_sr_anchor),
     Test("RTX dropped packet recovery", test_rtx_dropped_packet),
     Test("RTX multi-codec PT mapping", test_rtx_multi_codec),
     Test("FIR SDP parsing", test_fir_sdp),
