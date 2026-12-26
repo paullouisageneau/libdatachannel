@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <exception>
 #include <mutex>
 #include <type_traits>
@@ -1632,6 +1633,20 @@ int rtcTransformTimestampToSeconds(int id, uint32_t timestamp, double *seconds) 
 		if (seconds)
 			*seconds = config->timestampToSeconds(timestamp);
 
+		return RTC_ERR_SUCCESS;
+	});
+}
+
+int rtcSetTrackRtpExtension(int id, int extId, const void *data, int len) {
+	return wrap([&] {
+		auto config = getRtpConfig(id);
+		if (extId < 0 || extId > 255 || len < 0 || len > int(sizeof(config->customExtData)) ||
+		    (len > 0 && !data))
+			return RTC_ERR_INVALID;
+		if (len > 0)
+			std::memcpy(config->customExtData, data, len);
+		config->customExtLen = uint8_t(len);
+		config->customExtId = uint8_t(extId);
 		return RTC_ERR_SUCCESS;
 	});
 }
