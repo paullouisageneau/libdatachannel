@@ -50,11 +50,17 @@ PeerConnection::PeerConnection(Configuration config_) : config(std::move(config_
 	PLOG_VERBOSE << "Creating PeerConnection";
 
 	if (config.certificatePemFile && config.keyPemFile) {
-		mCertificate = FutureCertificate(std::make_shared<Certificate>(
+		auto certificate = std::make_shared<Certificate>(
 		    config.certificatePemFile->find(PemBeginCertificateTag) != string::npos
 		        ? Certificate::FromString(*config.certificatePemFile, *config.keyPemFile)
 		        : Certificate::FromFile(*config.certificatePemFile, *config.keyPemFile,
-		                                config.keyPemPass.value_or(""))));
+		                                config.keyPemPass.value_or("")));
+#if RTC_NO_DTLS_LEGACY_KEY_EXCHANGE
+		if (certificate->isRsa())
+			throw std::invalid_argument(
+			    "RSA certificates are not supported when built with NO_DTLS_LEGACY_KEY_EXCHANGE");
+#endif
+		mCertificate = FutureCertificate(std::move(certificate));
 	} else if (!config.certificatePemFile && !config.keyPemFile) {
 		mCertificate = make_certificate(config.certificateType);
 	} else {

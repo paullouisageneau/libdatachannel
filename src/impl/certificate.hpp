@@ -42,6 +42,7 @@ public:
 #endif
 
 	CertificateFingerprint fingerprint() const;
+	bool isRsa() const;
 
 private:
 	const init_token mInitToken = Init::Instance().token();

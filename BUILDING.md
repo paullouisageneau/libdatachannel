@@ -25,6 +25,8 @@ The option `PREFER_SYSTEM_LIB` allows to link against the system library rather 
 
 If you only need Data Channels, the option `NO_MEDIA` allows to make the library lighter by removing media support. Similarly, `NO_WEBSOCKET` removes WebSocket support.
 
+The option `NO_DTLS12` disables DTLS 1.2, so only DTLS 1.3 is used; it requires OpenSSL 4.1 or later. The option `NO_DTLS_LEGACY_KEY_EXCHANGE` restricts DTLS key exchange to P-384 in DTLS 1.2 and to post-quantum groups in DTLS 1.3, generates only P-384 certificates, and refuses RSA certificates; it requires OpenSSL 3.0, GnuTLS 3.6 or Mbed TLS 3.1 or later. With either option, peers that cannot meet the restriction fail to connect.
+
 For the sake of performance, the library should be compiled in `Release` mode if you don't plan to debug it.
 
 The CMake build exports the targets with namespace `LibDataChannel::LibDataChannel` and `LibDataChannel::LibDataChannelStatic` to link the library from another CMake project.
