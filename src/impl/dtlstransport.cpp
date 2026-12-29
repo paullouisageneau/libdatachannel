@@ -41,6 +41,17 @@ void DtlsTransport::enqueueRecv() {
 	});
 }
 
+void DtlsTransport::scheduleRecv(std::chrono::steady_clock::time_point time) {
+	// The timer goes through enqueueRecv(), so the receive it triggers is counted like any other,
+	// and only the most recently scheduled timer fires: each one replaces the previous ones.
+	unsigned int generation = ++mRecvTimerGeneration;
+	ThreadPool::Instance().schedule(time, [weak_this = weak_from_this(), generation]() {
+		if (auto locked = weak_this.lock())
+			if (locked->mRecvTimerGeneration == generation)
+				locked->enqueueRecv();
+	});
+}
+
 #if USE_GNUTLS
 
 void DtlsTransport::Init() {
@@ -209,12 +220,11 @@ void DtlsTransport::doRecv() {
 				ret = gnutls_handshake(mSession);
 
 				if (ret == GNUTLS_E_AGAIN) {
-					// Schedule next call on timeout and return
-					auto timeout = milliseconds(gnutls_dtls_get_timeout(mSession));
-					ThreadPool::Instance().schedule(timeout, [weak_this = weak_from_this()]() {
-						if (auto locked = weak_this.lock())
-							locked->doRecv();
-					});
+					// Schedule next call on timeout and return. GnuTLS reports 0 while no flight is
+					// awaiting retransmission, as when waiting for the peer's first one, so wait at
+					// least 10 ms instead of calling again immediately.
+					auto timeout = std::max(milliseconds(gnutls_dtls_get_timeout(mSession)), 10ms);
+					scheduleRecv(std::chrono::steady_clock::now() + timeout);
 					return;
 				}
 
@@ -548,11 +558,7 @@ void DtlsTransport::doRecv() {
 				if (ret == MBEDTLS_ERR_SSL_WANT_READ) {
 					auto timeout = mFinMs != 0 ? mTimerSetAt + milliseconds(mFinMs)
 					                           : std::chrono::steady_clock::now() + milliseconds(MBEDTLS_SSL_DTLS_TIMEOUT_DFL_MIN);
-					ThreadPool::Instance().schedule(timeout,
-					                                [weak_this = weak_from_this()]() {
-						                                if (auto locked = weak_this.lock())
-							                                locked->doRecv();
-					                                });
+					scheduleRecv(timeout);
 					return;
 				}
 
@@ -1051,10 +1057,7 @@ void DtlsTransport::handleTimeout() {
 			throw std::runtime_error("Handshake timeout");
 
 		LOG_VERBOSE << "DTLS retransmit timeout is " << timeout.count() << "ms";
-		ThreadPool::Instance().schedule(timeout, [weak_this = weak_from_this()]() {
-			if (auto locked = weak_this.lock())
-				locked->doRecv();
-		});
+		scheduleRecv(std::chrono::steady_clock::now() + timeout);
 	}
 }
 
