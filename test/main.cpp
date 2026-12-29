@@ -67,6 +67,7 @@ TestResult test_capi_track();
 TestResult test_websocket();
 TestResult test_websocketserver();
 TestResult test_websocket_receive_queue_close();
+TestResult test_websocket_reopen();
 TestResult test_websocketserver_tls_concurrent_send_recv();
 TestResult test_capi_websocketserver();
 size_t benchmark(chrono::milliseconds duration);
@@ -153,6 +154,7 @@ static const vector<Test> tests = {
     // Test("WebSocket", test_websocket),
     Test("WebSocketServer", test_websocketserver),
     Test("WebSocket receive queue release on close", test_websocket_receive_queue_close),
+    Test("WebSocket reopening", test_websocket_reopen),
     Test("WebSocketServer TLS concurrent send and receive",
          test_websocketserver_tls_concurrent_send_recv),
 #endif

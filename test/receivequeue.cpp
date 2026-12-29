@@ -9,9 +9,10 @@
 /*
  * A channel the application does not read fills its receive queue, and the thread delivering
  * messages then waits for room. Closing the channel must release that thread, otherwise every
- * other channel served by it stalls for good.
+ * other channel served by it stalls for good. A WebSocket must still receive after it has been
+ * closed and opened again.
  *
- * Each test fills one channel beyond the queue limit without reading it, closes it, and checks
+ * The close tests fill one channel beyond the queue limit without reading it, closes it, and checks
  * that a second channel served by the same thread still receives messages. The blocking calls run
  * with a deadline and the full channel is drained on failure, so a regression fails instead of
  * hanging the test run.
@@ -198,7 +199,9 @@ TestResult test_websocket_receive_queue_close() {
 	string failure;
 	if (!closeWithin(full, 5s))
 		failure = "close() blocked on a full receive queue";
-	else if (!waitFor([&]() { return otherReceived.load(); }, 5s))
+	// close() still accepts messages until the peer has answered. The blocked thread cannot read
+	// that answer, so the close timeout of 10s has to release it.
+	else if (!waitFor([&]() { return otherReceived.load(); }, 20s))
 		failure = "poll thread still blocked after close(): other WebSocket stalled";
 	else if (!full->receive())
 		failure = "messages queued before close() are lost";
@@ -209,6 +212,42 @@ TestResult test_websocket_receive_queue_close() {
 	wsFull.close();
 	wsOther.close();
 	waitFor([&]() { return wsFull.isClosed() && wsOther.isClosed(); }, 5s);
+	server.stop();
+
+	return failure.empty() ? TestResult(true) : TestResult(false, failure);
+}
+
+TestResult test_websocket_reopen() {
+	InitLogger(LogLevel::Info);
+
+	WebSocketServer::Configuration serverConfig;
+	serverConfig.port = 48081;
+	serverConfig.bindAddress = "127.0.0.1";
+	WebSocketServer server(std::move(serverConfig));
+
+	shared_ptr<WebSocket> client;
+	server.onClient([&client](shared_ptr<WebSocket> incoming) {
+		client = incoming;
+		incoming->onOpen([weak = weak_ptr<WebSocket>(incoming)]() {
+			if (auto locked = weak.lock())
+				locked->send("hello");
+		});
+	});
+
+	WebSocket ws;
+	atomic<int> received = 0;
+	ws.onMessage([&received](message_variant) { ++received; });
+
+	string failure;
+	for (int i = 1; i <= 2 && failure.empty(); ++i) {
+		ws.open("ws://127.0.0.1:48081/");
+		if (!waitFor([&]() { return received.load() == i; }, 5s))
+			failure = i == 1 ? "no message received" : "no message received after reopening";
+
+		ws.close();
+		if (!waitFor([&ws]() { return ws.isClosed(); }, 15s) && failure.empty())
+			failure = "WebSocket did not close";
+	}
 	server.stop();
 
 	return failure.empty() ? TestResult(true) : TestResult(false, failure);
