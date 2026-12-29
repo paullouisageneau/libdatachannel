@@ -34,6 +34,7 @@ TestResult test_dtls_srtp_handshake_loss();
 TestResult test_pem();
 TestResult test_negotiated();
 TestResult test_reliability();
+TestResult test_datachannel_receive_queue_close();
 TestResult test_simulcast_sdp_generation();
 TestResult test_simulcast_sdp_parsing();
 TestResult test_turn_connectivity();
@@ -74,6 +75,8 @@ TestResult test_capi_connectivity();
 TestResult test_capi_track();
 TestResult test_websocket();
 TestResult test_websocketserver();
+TestResult test_websocket_receive_queue_close();
+TestResult test_websocket_reopen();
 TestResult test_websocketserver_tls_concurrent_send_recv();
 TestResult test_capi_websocketserver();
 size_t benchmark(chrono::milliseconds duration);
@@ -128,6 +131,7 @@ static const vector<Test> tests = {
     // Test("WebRTC TURN connectivity", test_turn_connectivity),
     Test("WebRTC negotiated DataChannel", test_negotiated),
     Test("WebRTC reliability mode", test_reliability),
+    Test("DataChannel receive queue release on close", test_datachannel_receive_queue_close),
     Test("WebRTC simulcast SDP generation", test_simulcast_sdp_generation),
     Test("WebRTC simulcast SDP parsing", test_simulcast_sdp_parsing),
 #if RTC_ENABLE_MEDIA
@@ -169,6 +173,8 @@ static const vector<Test> tests = {
     // TODO: Temporarily disabled as the echo service is unreliable
     // Test("WebSocket", test_websocket),
     Test("WebSocketServer", test_websocketserver),
+    Test("WebSocket receive queue release on close", test_websocket_receive_queue_close),
+    Test("WebSocket reopening", test_websocket_reopen),
     Test("WebSocketServer TLS concurrent send and receive",
          test_websocketserver_tls_concurrent_send_recv),
 #endif

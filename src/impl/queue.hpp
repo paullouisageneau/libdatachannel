@@ -27,6 +27,7 @@ public:
 	      amount_function func = nullptr);
 	~Queue();
 
+	void start(); // accept elements again after stop()
 	void stop();
 	bool running() const;
 	bool empty() const;
@@ -56,6 +57,11 @@ Queue<T>::Queue(size_t limit, amount_function func) : mLimit(limit), mAmount(0) 
 }
 
 template <typename T> Queue<T>::~Queue() { stop(); }
+
+template <typename T> void Queue<T>::start() {
+	std::lock_guard lock(mMutex);
+	mStopping = false;
+}
 
 template <typename T> void Queue<T>::stop() {
 	std::lock_guard lock(mMutex);

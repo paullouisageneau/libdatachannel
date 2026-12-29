@@ -128,6 +128,7 @@ void WebSocket::open(const string &url, const rtc::WebSocket::Headers &headers) 
 	std::atomic_store(&mWsHandshake,
 	                  std::make_shared<WsHandshake>(host, path, config.protocols, headers));
 
+	mRecvQueue.start(); // stopped if the WebSocket was open before
 	changeState(State::Connecting);
 
 	if (config.proxyServer) {
@@ -152,6 +153,10 @@ void WebSocket::close() {
 
 void WebSocket::remoteClose() {
 	close();
+
+	// Release a thread waiting in incoming() for room in the receive queue
+	mRecvQueue.stop();
+
 	if (state.load() != State::Closed)
 		closeTransports();
 }
