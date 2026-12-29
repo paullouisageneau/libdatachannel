@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <iostream>
 #include <numeric>
 #include <random>
@@ -42,6 +43,9 @@ namespace rtc::impl {
 using std::to_integer;
 using std::to_string;
 using std::chrono::system_clock;
+
+// Limit for the HTTP headers of the handshake, as in common HTTP servers
+const size_t MAX_HANDSHAKE_SIZE = 16 * 1024;
 
 WsTransport::WsTransport(LowerTransport lower, shared_ptr<WsHandshake> handshake,
                          const WebSocketConfiguration &config, message_callback recvCallback,
@@ -136,6 +140,13 @@ void WsTransport::incoming(message_ptr message) {
 						changeState(State::Connected);
 						mBuffer.erase(mBuffer.begin(), mBuffer.begin() + len);
 					}
+				}
+				// The headers are still incomplete
+				if (state() == State::Connecting && mBuffer.size() > MAX_HANDSHAKE_SIZE) {
+					if (mIsClient)
+						throw WsHandshake::Error("WebSocket HTTP response is too large");
+					else
+						throw WsHandshake::RequestError("WebSocket HTTP request is too large", 431);
 				}
 			}
 
@@ -259,13 +270,20 @@ size_t WsTransport::parseFrame(byte *buffer, size_t size, Frame &frame) {
 	if (frame.length == 0x7E) {
 		if (end - cur < 2)
 			return 0;
-		frame.length = ntohs(*reinterpret_cast<const uint16_t *>(cur));
+		uint16_t length;
+		std::memcpy(&length, cur, 2);
+		frame.length = ntohs(length);
 		cur += 2;
 	} else if (frame.length == 0x7F) {
 		if (end - cur < 8)
 			return 0;
-		frame.length = ntohll(*reinterpret_cast<const uint64_t *>(cur));
+		uint64_t length;
+		std::memcpy(&length, cur, 8);
+		frame.length = ntohll(length);
 		cur += 8;
+		// RFC 6455: the most significant bit of a 64-bit length must be 0
+		if (frame.length >> 63)
+			throw std::runtime_error("WebSocket frame length is invalid");
 	}
 
 	const byte *maskingKey = nullptr;
@@ -383,11 +401,13 @@ bool WsTransport::sendFrame(const Frame &frame) {
 		*cur++ = byte((frame.length & 0x7F) | (frame.mask ? 0x80 : 0));
 	} else if (frame.length <= 0xFFFF) {
 		*cur++ = byte(0x7E | (frame.mask ? 0x80 : 0));
-		*reinterpret_cast<uint16_t *>(cur) = htons(uint16_t(frame.length));
+		uint16_t length = htons(uint16_t(frame.length));
+		std::memcpy(cur, &length, 2);
 		cur += 2;
 	} else {
 		*cur++ = byte(0x7F | (frame.mask ? 0x80 : 0));
-		*reinterpret_cast<uint64_t *>(cur) = htonll(uint64_t(frame.length));
+		uint64_t length = htonll(uint64_t(frame.length));
+		std::memcpy(cur, &length, 8);
 		cur += 8;
 	}
 
