@@ -47,6 +47,10 @@ TestResult test_rtcp_app_empty_data();
 TestResult test_rtcp_app_send();
 TestResult test_rtcp_app_multiple_in_compound();
 TestResult test_rtcp_app_integration();
+TestResult test_rtcp_sdes_chunk_count();
+TestResult test_rtcp_sdes_oversized();
+TestResult test_rtcp_report_block_bounds();
+TestResult test_rtcp_sdes_media();
 TestResult test_track_frame_order();
 TestResult test_datachannel_message_order();
 TestResult test_depacketizer_loss_vp8();
@@ -130,6 +134,10 @@ static const vector<Test> tests = {
     Test("RTCP APP send", test_rtcp_app_send),
     Test("RTCP APP multiple in compound", test_rtcp_app_multiple_in_compound),
     Test("RTCP APP integration", test_rtcp_app_integration),
+    Test("RTCP SDES chunk count", test_rtcp_sdes_chunk_count),
+    Test("RTCP SDES oversized packet", test_rtcp_sdes_oversized),
+    Test("RTCP report block bounds", test_rtcp_report_block_bounds),
+    Test("RTCP SDES with media flowing", test_rtcp_sdes_media),
     Test("Track frame delivery order", test_track_frame_order),
     Test("DataChannel message delivery order", test_datachannel_message_order),
     Test("VP8 depacketizer under packet loss", test_depacketizer_loss_vp8),

@@ -388,17 +388,17 @@ void RtcpSr::preparePacket(SSRC senderSSRC, uint8_t reportCount) {
 }
 
 const RtcpReportBlock *RtcpSr::getReportBlock(int num) const {
-	if (num < 0 || num >= int((header.lengthInBytes() - 24) / sizeof(RtcpReportBlock)))
+	// Report blocks start after the sender info, at offsetof(RtcpSr, _reportBlocks)
+	size_t length = header.lengthInBytes();
+	size_t offset = offsetof(RtcpSr, _reportBlocks);
+	if (num < 0 || length < offset || size_t(num) >= (length - offset) / sizeof(RtcpReportBlock))
 		return nullptr;
 
 	return &_reportBlocks + num;
 }
 
 RtcpReportBlock *RtcpSr::getReportBlock(int num) {
-	if (num < 0 || num >= int((header.lengthInBytes() - 24) / sizeof(RtcpReportBlock)))
-		return nullptr;
-
-	return &_reportBlocks + num;
+	return const_cast<RtcpReportBlock *>(std::as_const(*this).getReportBlock(num));
 }
 
 size_t RtcpSr::getSize() const {
@@ -533,13 +533,15 @@ unsigned int RtcpSdes::Size(const std::vector<std::vector<uint8_t>> lengths) {
 
 bool RtcpSdes::isValid() const {
 	auto chunksSize = header.lengthInBytes() - sizeof(header);
-	if (chunksSize == 0) {
-		return true;
-	}
-	// there is at least one chunk
+	// The packet must hold exactly as many chunks as its source count (RFC 3550 6.5), at most 31,
+	// which also bounds the walk below: getChunk(i) walks all chunks before chunk i
 	unsigned int i = 0;
 	unsigned int size = 0;
 	while (size < chunksSize) {
+		if (i == header.reportCount()) {
+			// more chunks than the source count
+			return false;
+		}
 		if (chunksSize < size + RtcpSdesChunk::Size({})) {
 			// chunk is truncated
 			return false;
@@ -552,21 +554,10 @@ bool RtcpSdes::isValid() const {
 		}
 		size += chunkSize;
 	}
-	return size == chunksSize;
+	return size == chunksSize && i == header.reportCount();
 }
 
-unsigned int RtcpSdes::chunksCount() const {
-	if (!isValid()) {
-		return 0;
-	}
-	uint16_t chunksSize = 4 * (header.length() + 1) - sizeof(header);
-	unsigned int size = 0;
-	unsigned int i = 0;
-	while (size < chunksSize) {
-		size += getChunk(i++)->getSize();
-	}
-	return i;
-}
+unsigned int RtcpSdes::chunksCount() const { return isValid() ? header.reportCount() : 0; }
 
 const RtcpSdesChunk *RtcpSdes::getChunk(int num) const {
 	auto base = &_chunks;
@@ -598,17 +589,17 @@ void RtcpSdes::preparePacket(uint8_t chunkCount) {
 }
 
 const RtcpReportBlock *RtcpRr::getReportBlock(int num) const {
-	if (num < 0 || num >= int((header.lengthInBytes() - 4) / sizeof(RtcpReportBlock)))
+	// Report blocks start after the sender SSRC, at offsetof(RtcpRr, _reportBlocks)
+	size_t length = header.lengthInBytes();
+	size_t offset = offsetof(RtcpRr, _reportBlocks);
+	if (num < 0 || length < offset || size_t(num) >= (length - offset) / sizeof(RtcpReportBlock))
 		return nullptr;
 
 	return &_reportBlocks + num;
 }
 
 RtcpReportBlock *RtcpRr::getReportBlock(int num) {
-	if (num < 0 || num >= int((header.lengthInBytes() - 4) / sizeof(RtcpReportBlock)))
-		return nullptr;
-
-	return &_reportBlocks + num;
+	return const_cast<RtcpReportBlock *>(std::as_const(*this).getReportBlock(num));
 }
 
 size_t RtcpRr::SizeWithReportBlocks(uint8_t reportCount) {
