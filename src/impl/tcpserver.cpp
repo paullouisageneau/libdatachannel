@@ -19,7 +19,6 @@
 #include <unistd.h>
 #endif
 
-#include <cerrno>
 #include <chrono>
 #include <thread>
 
@@ -29,35 +28,15 @@ namespace {
 
 // accept() failed because the process or the system is out of descriptors or memory
 bool isResourceError(int err) {
-#ifdef _WIN32
-	return err == WSAEMFILE || err == WSAENOBUFS;
-#else
-	return err == EMFILE || err == ENFILE || err == ENOBUFS || err == ENOMEM;
-#endif
+	return err == SEMFILE || err == SENFILE || err == SENOBUFS || err == SENOMEM;
 }
 
 // accept() failed because of the pending connection, not the server: try the next one
 bool isTransientError(int err) {
-	if (err == SEAGAIN || err == SEWOULDBLOCK || err == SEINTR || err == SECONNRESET)
-		return true;
-#ifdef _WIN32
-	return false;
-#else
 	// Linux passes pending network errors of the new connection on to accept(), see accept(2)
-	switch (err) {
-	case ECONNABORTED:
-	case EPROTO:
-	case ENETDOWN:
-	case ENETUNREACH:
-	case EHOSTDOWN:
-	case EHOSTUNREACH:
-	case ENOPROTOOPT:
-	case EOPNOTSUPP:
-		return true;
-	default:
-		return false;
-	}
-#endif
+	return err == SEAGAIN || err == SEWOULDBLOCK || err == SEINTR || err == SECONNRESET ||
+	       err == SECONNABORTED || err == SENETDOWN || err == SENETUNREACH || err == SEHOSTDOWN ||
+	       err == SEHOSTUNREACH || err == SENOPROTOOPT || err == SEOPNOTSUPP;
 }
 
 } // namespace

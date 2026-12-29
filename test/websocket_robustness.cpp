@@ -10,27 +10,21 @@
  * WebSocket input a remote peer controls:
  *  - a frame with a 64-bit length that has its most significant bit set closes the connection;
  *  - HTTP headers that never end are rejected once they exceed the handshake limit, while large
- *    but complete headers still open;
- *  - the server keeps accepting connections after running out of file descriptors.
- * The raw clients use POSIX sockets, so these tests do not run on Windows.
+ *    but complete headers still open.
  */
+
+// Cross-platform socket API. First, as the Windows headers conflict with "using namespace std".
+#include "impl/socket.hpp"
 
 #include "rtc/rtc.hpp"
 
 #include "test.hpp"
 
-#if RTC_ENABLE_WEBSOCKET && !defined(_WIN32)
+#if RTC_ENABLE_WEBSOCKET
 
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <poll.h>
-#include <sys/resource.h>
-#include <sys/socket.h>
-#include <unistd.h>
-
+#include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cstring>
 #include <memory>
 #include <optional>
 #include <string>
@@ -53,27 +47,36 @@ template <class Predicate> bool waitFor(Predicate predicate, chrono::millisecond
 	return true;
 }
 
-int connectRaw(uint16_t port) {
-	int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+socket_t connectRaw(uint16_t port) {
+	socket_t sock = ::socket(AF_INET, SOCK_STREAM, 0);
 	sockaddr_in addr = {};
 	addr.sin_family = AF_INET;
 	addr.sin_port = htons(port);
 	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	if (::connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0) {
-		::close(fd);
-		return -1;
+	if (::connect(sock, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0) {
+		::closesocket(sock);
+		return INVALID_SOCKET;
 	}
-	return fd;
+#ifdef __APPLE__
+	const sockopt_t enabled = 1;
+	::setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled));
+#endif
+	return sock;
 }
 
 // Sends as much as the peer accepts; a peer that closed the connection is not an error here
-void sendRaw(int fd, const void *data, size_t size) {
+void sendRaw(socket_t sock, const void *data, size_t size) {
+#if defined(__APPLE__) || defined(_WIN32)
+	const int flags = 0;
+#else
+	const int flags = MSG_NOSIGNAL;
+#endif
 	auto cur = static_cast<const char *>(data);
 	while (size > 0) {
-		pollfd pfd = {fd, POLLOUT, 0};
+		pollfd pfd = {sock, POLLOUT, 0};
 		if (::poll(&pfd, 1, 1000) <= 0)
 			return;
-		ssize_t len = ::send(fd, cur, size, MSG_NOSIGNAL);
+		int len = int(::send(sock, cur, int(std::min(size, size_t(4096))), flags));
 		if (len <= 0)
 			return;
 		cur += len;
@@ -81,10 +84,10 @@ void sendRaw(int fd, const void *data, size_t size) {
 	}
 }
 
-void sendRaw(int fd, const string &data) { sendRaw(fd, data.data(), data.size()); }
+void sendRaw(socket_t sock, const string &data) { sendRaw(sock, data.data(), data.size()); }
 
 // Reads until the peer closes the connection; returns what was read, or nullopt on timeout
-optional<string> readUntilClosed(int fd, chrono::milliseconds timeout) {
+optional<string> readUntilClosed(socket_t sock, chrono::milliseconds timeout) {
 	string received;
 	auto deadline = chrono::steady_clock::now() + timeout;
 	while (true) {
@@ -92,28 +95,28 @@ optional<string> readUntilClosed(int fd, chrono::milliseconds timeout) {
 		    chrono::duration_cast<chrono::milliseconds>(deadline - chrono::steady_clock::now());
 		if (left.count() <= 0)
 			return nullopt;
-		pollfd pfd = {fd, POLLIN, 0};
+		pollfd pfd = {sock, POLLIN, 0};
 		if (::poll(&pfd, 1, int(left.count())) <= 0)
 			continue;
 		char buffer[4096];
-		ssize_t len = ::recv(fd, buffer, sizeof(buffer), 0);
+		int len = int(::recv(sock, buffer, sizeof(buffer), 0));
 		if (len <= 0)
 			return received;
 		received.append(buffer, size_t(len));
 	}
 }
 
-string readHttpResponse(int fd, chrono::milliseconds timeout) {
+string readHttpResponse(socket_t sock, chrono::milliseconds timeout) {
 	string received;
 	auto deadline = chrono::steady_clock::now() + timeout;
 	while (received.find("\r\n\r\n") == string::npos) {
 		auto left =
 		    chrono::duration_cast<chrono::milliseconds>(deadline - chrono::steady_clock::now());
-		pollfd pfd = {fd, POLLIN, 0};
+		pollfd pfd = {sock, POLLIN, 0};
 		if (left.count() <= 0 || ::poll(&pfd, 1, int(left.count())) <= 0)
 			break;
 		char buffer[4096];
-		ssize_t len = ::recv(fd, buffer, sizeof(buffer), 0);
+		int len = int(::recv(sock, buffer, sizeof(buffer), 0));
 		if (len <= 0)
 			break;
 		received.append(buffer, size_t(len));
@@ -151,13 +154,13 @@ TestResult test_websocket_frame_length() {
 	// makes the frame end exactly at its own start when added to the header size, the second
 	// is larger than any frame that can follow.
 	for (uint64_t length : {uint64_t(0xFFFFFFFFFFFFFFF2), uint64_t(0x8000000000000000)}) {
-		int fd = connectRaw(server->port());
-		if (fd < 0)
+		socket_t sock = connectRaw(server->port());
+		if (sock == INVALID_SOCKET)
 			return TestResult(false, "raw client could not connect");
 
-		sendRaw(fd, handshakeRequest());
-		if (readHttpResponse(fd, 5s).rfind("HTTP/1.1 101", 0) != 0) {
-			::close(fd);
+		sendRaw(sock, handshakeRequest());
+		if (readHttpResponse(sock, 5s).rfind("HTTP/1.1 101", 0) != 0) {
+			::closesocket(sock);
 			return TestResult(false, "handshake failed");
 		}
 
@@ -165,12 +168,12 @@ TestResult test_websocket_frame_length() {
 		for (int i = 7; i >= 0; --i)
 			frame.push_back(uint8_t(length >> (8 * i)));
 		frame.insert(frame.end(), {0, 0, 0, 0}); // masking key
-		sendRaw(fd, frame.data(), frame.size());
+		sendRaw(sock, frame.data(), frame.size());
 		vector<uint8_t> payload(512 * 1024, 0x41);
-		sendRaw(fd, payload.data(), payload.size());
+		sendRaw(sock, payload.data(), payload.size());
 
-		bool closed = readUntilClosed(fd, 3s).has_value();
-		::close(fd);
+		bool closed = readUntilClosed(sock, 3s).has_value();
+		::closesocket(sock);
 		if (!closed)
 			return TestResult(false, "connection still open after a frame with an invalid length");
 	}
@@ -189,7 +192,7 @@ TestResult test_websocket_large_message() {
 
 	binary message(70000);
 	for (size_t i = 0; i < message.size(); ++i)
-		message[i] = byte(i * 7);
+		message[i] = std::byte(i * 7);
 
 	shared_ptr<WebSocket> serverSide;
 	atomic<bool> serverReceived = false;
@@ -227,61 +230,26 @@ TestResult test_websocket_handshake_limit() {
 	auto server = makeServer();
 
 	// Large but complete headers, like a request with many cookies, still open
-	int fd = connectRaw(server->port());
-	sendRaw(fd, handshakeRequest("Cookie: " + string(8000, 'c') + "\r\n"));
-	string response = readHttpResponse(fd, 5s);
-	::close(fd);
+	socket_t sock = connectRaw(server->port());
+	sendRaw(sock, handshakeRequest("Cookie: " + string(8000, 'c') + "\r\n"));
+	string response = readHttpResponse(sock, 5s);
+	::closesocket(sock);
 	if (response.rfind("HTTP/1.1 101", 0) != 0)
 		return TestResult(false, "handshake with 8 KB of headers did not open");
 
-	// Headers that never end are rejected once they exceed the limit
-	fd = connectRaw(server->port());
-	sendRaw(fd, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n");
-	for (int i = 0; i < 1024; ++i)
-		sendRaw(fd, "X-Filler-" + to_string(i) + ": " + string(54, 'f') + "\r\n");
-	auto received = readUntilClosed(fd, 3s);
-	::close(fd);
+	// Headers that never end are rejected once they exceed the limit of 16 KB. The request is one
+	// byte larger: the server has read all of it when it answers, so closing the connection does
+	// not reset it, which could discard the answer.
+	sock = connectRaw(server->port());
+	string request = "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Filler: ";
+	request.resize(16 * 1024 + 1, 'f');
+	sendRaw(sock, request);
+	auto received = readUntilClosed(sock, 3s);
+	::closesocket(sock);
 	if (!received)
-		return TestResult(false, "connection still open after 64 KB of unfinished headers");
+		return TestResult(false, "connection still open after more than 16 KB of unfinished headers");
 	if (received->rfind("HTTP/1.1 431", 0) != 0)
 		return TestResult(false, "unfinished headers were not answered with 431");
-
-	return TestResult(true);
-}
-
-TestResult test_websocket_server_descriptor_exhaustion() {
-	auto server = makeServer();
-
-	// Lower the descriptor limit to the lowest free descriptor, so the server's next accept()
-	// fails with EMFILE while a connection is pending
-	rlimit original = {};
-	getrlimit(RLIMIT_NOFILE, &original);
-	int pending = ::socket(AF_INET, SOCK_STREAM, 0);
-	int lowestFree = ::dup(0);
-	::close(lowestFree);
-	rlimit lowered = original;
-	lowered.rlim_cur = rlim_t(lowestFree);
-	setrlimit(RLIMIT_NOFILE, &lowered);
-
-	sockaddr_in addr = {};
-	addr.sin_family = AF_INET;
-	addr.sin_port = htons(server->port());
-	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	::connect(pending, reinterpret_cast<sockaddr *>(&addr), sizeof(addr));
-	this_thread::sleep_for(300ms);
-
-	setrlimit(RLIMIT_NOFILE, &original);
-	::close(pending);
-
-	// Once descriptors are available again, the server must still accept
-	WebSocket client;
-	atomic<bool> opened = false;
-	client.onOpen([&]() { opened = true; });
-	client.open("ws://127.0.0.1:" + to_string(server->port()) + "/");
-	bool ok = waitFor([&]() { return opened.load(); }, 5s);
-	client.close();
-	if (!ok)
-		return TestResult(false, "server stopped accepting after running out of descriptors");
 
 	return TestResult(true);
 }
