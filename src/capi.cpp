@@ -25,20 +25,23 @@ using std::chrono::milliseconds;
 
 namespace {
 
-std::unordered_map<int, shared_ptr<PeerConnection>> peerConnectionMap;
-std::unordered_map<int, shared_ptr<DataChannel>> dataChannelMap;
-std::unordered_map<int, shared_ptr<Track>> trackMap;
+// The maps and their mutex are allocated once and never destroyed: objects still alive at process
+// exit would otherwise be destroyed after the maps they look up from their callbacks.
+template <typename T> using Map = std::unordered_map<int, shared_ptr<T>>;
+auto &peerConnectionMap = *new Map<PeerConnection>;
+auto &dataChannelMap = *new Map<DataChannel>;
+auto &trackMap = *new Map<Track>;
 #if RTC_ENABLE_MEDIA
-std::unordered_map<int, shared_ptr<RtcpSrReporter>> rtcpSrReporterMap;
-std::unordered_map<int, shared_ptr<RtpPacketizationConfig>> rtpConfigMap;
-std::unordered_map<int, shared_ptr<RtcpReceivingSession>> rtcpReceivingSessionMap;
+auto &rtcpSrReporterMap = *new Map<RtcpSrReporter>;
+auto &rtpConfigMap = *new Map<RtpPacketizationConfig>;
+auto &rtcpReceivingSessionMap = *new Map<RtcpReceivingSession>;
 #endif
 #if RTC_ENABLE_WEBSOCKET
-std::unordered_map<int, shared_ptr<WebSocket>> webSocketMap;
-std::unordered_map<int, shared_ptr<WebSocketServer>> webSocketServerMap;
+auto &webSocketMap = *new Map<WebSocket>;
+auto &webSocketServerMap = *new Map<WebSocketServer>;
 #endif
-std::unordered_map<int, void *> userPointerMap;
-std::mutex mutex;
+auto &userPointerMap = *new std::unordered_map<int, void *>;
+auto &mutex = *new std::mutex;
 int lastId = 0;
 
 optional<void *> getUserPointer(int id) {
@@ -127,22 +130,41 @@ void eraseTrack(int tr) {
 }
 
 size_t eraseAll() {
-	std::lock_guard lock(mutex);
-	size_t count = dataChannelMap.size() + trackMap.size() + peerConnectionMap.size();
-	dataChannelMap.clear();
-	trackMap.clear();
-	peerConnectionMap.clear();
+	// Take the objects out under the lock, but destroy them after releasing it: destroying an
+	// object fires its callbacks, which look up their user pointer and so lock the mutex again.
+	std::unique_lock lock(mutex);
+	auto dataChannels = std::exchange(dataChannelMap, {});
+	auto tracks = std::exchange(trackMap, {});
+	auto peerConnections = std::exchange(peerConnectionMap, {});
+	size_t count = dataChannels.size() + tracks.size() + peerConnections.size();
 #if RTC_ENABLE_MEDIA
-	count += rtcpSrReporterMap.size() + rtpConfigMap.size() + rtcpReceivingSessionMap.size();
-	rtcpSrReporterMap.clear();
-	rtpConfigMap.clear();
-	rtcpReceivingSessionMap.clear();
+	auto rtcpSrReporters = std::exchange(rtcpSrReporterMap, {});
+	auto rtpConfigs = std::exchange(rtpConfigMap, {});
+	auto rtcpReceivingSessions = std::exchange(rtcpReceivingSessionMap, {});
+	count += rtcpSrReporters.size() + rtpConfigs.size() + rtcpReceivingSessions.size();
 #endif
 #if RTC_ENABLE_WEBSOCKET
-	count += webSocketMap.size() + webSocketServerMap.size();
-	webSocketMap.clear();
-	webSocketServerMap.clear();
+	auto webSockets = std::exchange(webSocketMap, {});
+	auto webSocketServers = std::exchange(webSocketServerMap, {});
+	count += webSockets.size() + webSocketServers.size();
 #endif
+	lock.unlock();
+
+	dataChannels.clear();
+	tracks.clear();
+	peerConnections.clear();
+#if RTC_ENABLE_MEDIA
+	rtcpSrReporters.clear();
+	rtpConfigs.clear();
+	rtcpReceivingSessions.clear();
+#endif
+#if RTC_ENABLE_WEBSOCKET
+	webSockets.clear();
+	webSocketServers.clear();
+#endif
+
+	// The user pointers go last, so the callbacks fired above still find them
+	lock.lock();
 	userPointerMap.clear();
 	return count;
 }
@@ -332,10 +354,17 @@ public:
 				result.push_back(std::move(msg));
 			} else {
 				// else construct a true message_ptr from the returned opaque pointer
-				result.push_back(
-				    make_message_from_opaque_ptr(std::move(reinterpret_cast<rtcMessage *>(res))));
+				auto replacement =
+				    make_message_from_opaque_ptr(std::move(reinterpret_cast<rtcMessage *>(res)));
+				// The replacement is dispatched like the message it replaces
+				replacement->type = msg->type;
+				replacement->stream = msg->stream;
+				replacement->dscp = msg->dscp;
+				result.push_back(std::move(replacement));
 			}
 		}
+
+		messages.swap(result);
 	}
 
 private:
