@@ -15,6 +15,7 @@
  */
 
 #include <rtc/rtc.h>
+#include <rtc/rtc.hpp> // MSVC: use the vector<byte> exported by the library
 
 #include "test.hpp"
 
@@ -53,6 +54,8 @@ template <class Function> bool returnsWithin(Function function, chrono::millisec
 	}).detach();
 	return result.wait_for(timeout) == future_status::ready;
 }
+
+#if RTC_ENABLE_MEDIA
 
 const uint8_t PayloadType = 96;
 const uint32_t FirstSsrc = 42;
@@ -139,6 +142,8 @@ vector<char> rtpPacket(uint16_t seq, uint32_t ssrc) {
 	}
 	return packet;
 }
+
+#endif
 
 struct CleanupState {
 	atomic<int> peerConnectionClosed = 0;
