@@ -563,10 +563,16 @@ void DtlsTransport::doRecv() {
 				}
 
 				if (mbedtls::check(ret, "Handshake failed")) {
-					// RFC 8261: DTLS MUST support sending messages larger than the current path MTU
-					// See https://www.rfc-editor.org/rfc/rfc8261.html#section-5
 					{
 						std::lock_guard lock(mSslMutex);
+
+						// The verify callback is not called if the client sends no certificate
+						if (mbedtls_ssl_get_verify_result(&mSsl) &
+						    (MBEDTLS_X509_BADCERT_MISSING | MBEDTLS_X509_BADCERT_SKIP_VERIFY))
+							throw std::runtime_error("Peer did not present a certificate");
+
+						// RFC 8261: DTLS MUST support sending messages larger than the current path MTU
+						// See https://www.rfc-editor.org/rfc/rfc8261.html#section-5
 						mbedtls_ssl_set_mtu(&mSsl, static_cast<unsigned int>(bufferSize + 1));
 					}
 
