@@ -1305,6 +1305,23 @@ Arguments:
 
 Return value: `RTC_ERR_SUCCESS` or a negative error code
 
+#### rtcSetTrackSrAnchor
+
+```
+int rtcSetTrackSrAnchor(int id, uint32_t rtpTs, int64_t monoUs, uint32_t clockRate)
+```
+
+Sets the anchor of the RTCP Sender Reports of a track, which maps the media timeline to the local clock: the RTP timestamp `rtpTs` corresponds to the time `monoUs`. Sender Reports then carry the RTP timestamp matching the time they are sent instead of the timestamp of the last sent packet, which allows the receiver to synchronize tracks even if the source delivers frames late or in bursts. A Sender Report is sent with the next packet. The track must have an RTCP SR reporter chained.
+
+Arguments:
+
+- `id`: the Track identifier
+- `rtpTs`: the RTP timestamp
+- `monoUs`: the time matching `rtpTs`, in microseconds of the steady clock (`CLOCK_MONOTONIC` on Linux)
+- `clockRate`: the clock rate of the RTP timestamps in Hz (must not be 0)
+
+Return value: `RTC_ERR_SUCCESS` or a negative error code
+
 #### rtcGetTrackRtcpSyncTimestamps
 
 ```
