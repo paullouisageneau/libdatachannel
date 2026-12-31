@@ -33,6 +33,7 @@ TestResult test_dtls_srtp_handshake_loss();
 #endif
 TestResult test_pem();
 TestResult test_negotiated();
+TestResult test_send_batch();
 TestResult test_reliability();
 TestResult test_datachannel_receive_queue_close();
 TestResult test_simulcast_sdp_generation();
@@ -137,6 +138,7 @@ static const vector<Test> tests = {
     // TODO: Temporarily disabled as the Open Relay TURN server is unreliable
     // Test("WebRTC TURN connectivity", test_turn_connectivity),
     Test("WebRTC negotiated DataChannel", test_negotiated),
+    Test("WebRTC DataChannel batch send", test_send_batch),
     Test("WebRTC reliability mode", test_reliability),
     Test("DataChannel receive queue release on close", test_datachannel_receive_queue_close),
     Test("WebRTC simulcast SDP generation", test_simulcast_sdp_generation),
