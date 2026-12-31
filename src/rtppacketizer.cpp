@@ -110,7 +110,7 @@ message_ptr RtpPacketizer::packetize(const binary &payload, bool mark, shared_pt
 	rtp->setTimestamp(rtpConfig->timestamp);
 	rtp->setSsrc(rtpConfig->ssrc);
 
-	if (mark) {
+	if (rtpConfig->markerMode < 0 ? mark : rtpConfig->markerMode > 0) {
 		rtp->setMarker(true);
 	}
 

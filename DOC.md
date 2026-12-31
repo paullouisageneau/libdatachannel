@@ -1290,6 +1290,36 @@ Arguments:
 
 Return value: `RTC_ERR_SUCCESS` or a negative error code
 
+#### rtcSetTrackRtpPayloadType
+
+```
+int rtcSetTrackRtpPayloadType(int id, int payloadType)
+```
+
+Sets the payload type of the following RTP packets of a track. The track must have a packetizer set.
+
+Arguments:
+
+- `id`: the Track identifier
+- `payloadType`: the payload type (0 to 127)
+
+Return value: `RTC_ERR_SUCCESS` or a negative error code
+
+#### rtcSetTrackRtpMarker
+
+```
+int rtcSetTrackRtpMarker(int id, int mode)
+```
+
+Sets the marker bit mode of the following RTP packets of a track. The track must have a packetizer set.
+
+Arguments:
+
+- `id`: the Track identifier
+- `mode`: `-1` to let the packetizer decide (the marker bit is set on the last packet of a frame), `0` to never set the marker bit, or `1` to always set it
+
+Return value: `RTC_ERR_SUCCESS` or a negative error code
+
 #### rtcGetLastTrackSenderReportTimestamp
 
 ```
