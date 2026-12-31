@@ -482,6 +482,10 @@ RTC_C_EXPORT int rtcGetCurrentTrackTimestamp(int id, uint32_t *timestamp);
 // Set RTP timestamp for track identified by given id
 RTC_C_EXPORT int rtcSetTrackRtpTimestamp(int id, uint32_t timestamp);
 
+// Get the sequence number the next RTP packet of the track gets, result is written to
+// sequenceNumber
+RTC_C_EXPORT int rtcGetTrackRtpSequenceNumber(int id, uint16_t *sequenceNumber);
+
 // Get timestamp of last RTCP SR, result is written to timestamp
 RTC_C_EXPORT int rtcGetLastTrackSenderReportTimestamp(int id, uint32_t *timestamp);
 
