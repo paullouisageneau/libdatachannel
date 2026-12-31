@@ -476,6 +476,10 @@ RTC_C_EXPORT int rtcTransformSecondsToTimestamp(int id, double seconds, uint32_t
 // Transform timestamp to seconds using track's clock rate, result is written to seconds
 RTC_C_EXPORT int rtcTransformTimestampToSeconds(int id, uint32_t timestamp, double *seconds);
 
+// Set a custom RTP header extension (id 1 to 255, body of 1 to 8 bytes) written into the
+// following RTP packets of the track, len 0 or id 0 switches it off
+RTC_C_EXPORT int rtcSetTrackRtpExtension(int id, int extId, const void *data, int len);
+
 // Get current timestamp, result is written to timestamp
 RTC_C_EXPORT int rtcGetCurrentTrackTimestamp(int id, uint32_t *timestamp);
 

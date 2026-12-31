@@ -32,6 +32,9 @@ message_ptr RtpPacketizer::packetize(const binary &payload, bool mark, shared_pt
 	const bool setVideoRotation =
 	    (rtpConfig->videoOrientationId != 0) && mark && (rtpConfig->videoOrientation != 0);
 
+	const bool setCustomExt = rtpConfig->customExtId > 0 && rtpConfig->customExtLen > 0 &&
+	                          rtpConfig->customExtLen <= sizeof(rtpConfig->customExtData);
+
 	const bool setAbsCaptureTime =
 	    rtpConfig->absCaptureTimeId > 0 && frameInfo && frameInfo->absCaptureTimeNtp.has_value();
 
@@ -63,7 +66,7 @@ message_ptr RtpPacketizer::packetize(const binary &payload, bool mark, shared_pt
 	    (rtpConfig->mid.has_value() && rtpConfig->midId > 14) ||
 	    (rtpConfig->rid.has_value() && rtpConfig->ridId > 14) ||
 	    (videoLayersAllocationBuf.size() > 14 || rtpConfig->videoLayersAllocationId > 14) ||
-	    rtpConfig->playoutDelayId > 14 ||
+	    rtpConfig->playoutDelayId > 14 || (setCustomExt && rtpConfig->customExtId > 14) ||
 	    (setAbsCaptureTime && rtpConfig->absCaptureTimeId > 14)) {
 		twoByteHeader = true;
 	}
@@ -80,6 +83,9 @@ message_ptr RtpPacketizer::packetize(const binary &payload, bool mark, shared_pt
 
 	if (setColorSpace)
 		rtpExtHeaderSize += headerSize + 4;
+
+	if (setCustomExt)
+		rtpExtHeaderSize += headerSize + rtpConfig->customExtLen;
 
 	if (setAbsCaptureTime)
 		rtpExtHeaderSize += headerSize + 8;
@@ -180,6 +186,14 @@ message_ptr RtpPacketizer::packetize(const binary &payload, bool mark, shared_pt
 
 			offset += extHeader->writeHeader(
 			    twoByteHeader, offset, rtpConfig->colorSpaceId, data, 4);
+		}
+
+		if (setCustomExt) {
+			byte data[sizeof(rtpConfig->customExtData)];
+			for (size_t i = 0; i < sizeof(data); i++)
+				data[i] = byte(rtpConfig->customExtData[i]);
+			offset += extHeader->writeHeader(twoByteHeader, offset, rtpConfig->customExtId, data,
+			                                 rtpConfig->customExtLen);
 		}
 
 		if (setAbsCaptureTime) {

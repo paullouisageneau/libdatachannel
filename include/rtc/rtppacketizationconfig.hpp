@@ -103,6 +103,14 @@ public:
 	// https://webrtc.googlesource.com/src/+/refs/heads/main/docs/native-code/rtp-hdrext/abs-capture-time
 	uint8_t absCaptureTimeId = 0;
 
+	// Custom RTP header extension with a body provided by the user (1 to 8 bytes). When
+	// customExtId > 0 and customExtLen > 0, the RtpPacketizer writes it into every packet
+	// (rtcSetTrackRtpExtension() in the C API). The body may be changed at any time, for
+	// instance for each frame.
+	uint8_t customExtId = 0;
+	uint8_t customExtLen = 0;
+	uint8_t customExtData[8] = {};
+
 	/// Construct RTP configuration used in packetization process
 	/// @param ssrc SSRC of source
 	/// @param cname CNAME of source
