@@ -48,17 +48,19 @@ int main(int argc, char **argv) {
 	shared_ptr<rtc::DataChannel> dc;
 	pc->onDataChannel([&](shared_ptr<rtc::DataChannel> _dc) {
 		std::cout << "[Got a DataChannel with label: " << _dc->label() << "]" << std::endl;
-		dc = _dc;
+		_dc->onClosed([label = _dc->label()]() {
+			std::cout << "[DataChannel closed: " << label << "]" << std::endl;
+		});
 
-		dc->onClosed(
-		    [&]() { std::cout << "[DataChannel closed: " << dc->label() << "]" << std::endl; });
-
-		dc->onMessage([](auto data) {
+		_dc->onMessage([](auto data) {
 			if (std::holds_alternative<std::string>(data)) {
 				std::cout << "[Received message: " << std::get<std::string>(data) << "]"
 				          << std::endl;
 			}
 		});
+
+		// Published atomically, as the command loop reads dc from the main thread
+		std::atomic_store(&dc, _dc);
 	});
 
 	bool exit = false;
@@ -106,19 +108,21 @@ int main(int argc, char **argv) {
 		}
 		case 3: {
 			// Send Message
-			if (!dc || !dc->isOpen()) {
+			auto channel = std::atomic_load(&dc);
+			if (!channel || !channel->isOpen()) {
 				std::cout << "** Channel is not Open ** ";
 				break;
 			}
 			std::cout << "[Message]: ";
 			std::string message;
 			getline(std::cin, message);
-			dc->send(message);
+			channel->send(message);
 			break;
 		}
 		case 4: {
 			// Connection Info
-			if (!dc || !dc->isOpen()) {
+			auto channel = std::atomic_load(&dc);
+			if (!channel || !channel->isOpen()) {
 				std::cout << "** Channel is not Open ** ";
 				break;
 			}
@@ -146,8 +150,8 @@ int main(int argc, char **argv) {
 		}
 	}
 
-	if (dc)
-		dc->close();
+	if (auto channel = std::atomic_load(&dc))
+		channel->close();
 
 	if (pc)
 		pc->close();
