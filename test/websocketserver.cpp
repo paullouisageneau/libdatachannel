@@ -28,7 +28,7 @@ TestResult test_websocketserver() {
 	InitLogger(LogLevel::Debug);
 
 	WebSocketServer::Configuration serverConfig;
-	serverConfig.port = 48080;
+	serverConfig.port = 0; // ephemeral, so concurrent test runs cannot collide on a fixed port
 	serverConfig.enableTls = true;
 	// serverConfig.certificatePemFile = ...
 	// serverConfig.keyPemFile = ...
@@ -146,7 +146,7 @@ TestResult test_websocketserver() {
 		}
 	});
 
-	ws.open("wss://localhost:48080/", requestHeaders);
+	ws.open("wss://localhost:" + std::to_string(server.port()) + "/", requestHeaders);
 
 	int attempts = 15;
 	while ((!ws.isOpen() || !received) && attempts--)
@@ -183,7 +183,7 @@ TestResult test_websocketserver_tls_concurrent_send_recv() {
 	const int expectedCount = threadsCount * messagesPerThread;
 
 	WebSocketServer::Configuration serverConfig;
-	serverConfig.port = 48082;
+	serverConfig.port = 0; // ephemeral, so concurrent test runs cannot collide on a fixed port
 	serverConfig.enableTls = true;
 	serverConfig.bindAddress = "127.0.0.1";
 	// Objects are intentionally leaked if a deadlock is detected, as they can't be destroyed
@@ -211,7 +211,7 @@ TestResult test_websocketserver_tls_concurrent_send_recv() {
 	auto receivedCount = make_shared<std::atomic<int>>(0);
 	ws->onMessage([receivedCount](variant<binary, string>) { ++*receivedCount; });
 
-	ws->open("wss://localhost:48082/");
+	ws->open("wss://localhost:" + std::to_string(server->port()) + "/");
 
 	int attempts = 10;
 	while (!ws->isOpen() && attempts--)
