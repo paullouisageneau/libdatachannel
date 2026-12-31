@@ -1178,6 +1178,21 @@ Arguments:
 
 Return value: `RTC_ERR_SUCCESS` or a negative error code
 
+#### rtcSetTrackNackBudget
+
+```
+int rtcSetTrackNackBudget(int tr, int bitsPerSecond)
+```
+
+Limits the retransmissions of the RTCP NACK responder of a Track to a bit rate. While the limit is set, a packet is also not retransmitted again within 100 ms, as a congested path would otherwise cause a storm of NACKs. The Track must have an RTCP NACK responder chained, see `rtcChainRtcpNackResponder`.
+
+Arguments:
+
+- `tr`: the Track identifier
+- `bitsPerSecond`: the maximum bit rate of retransmissions (0 to disable the limit, which is the default)
+
+Return value: `RTC_ERR_SUCCESS` or a negative error code
+
 #### rtcChainPliHandler
 
 ```

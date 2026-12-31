@@ -14,7 +14,9 @@
 #include "impl/internals.hpp"
 #include "impl/utils.hpp"
 
+#include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cstring>
 #include <functional>
 #include <random>
@@ -70,6 +72,40 @@ void RtcpNackResponder::media(const Description::Media &desc) {
 	mRtxSsrc = newRtxSsrc;
 }
 
+void RtcpNackResponder::setBudget(int64_t bitsPerSecond) { mBudget = bitsPerSecond; }
+
+bool RtcpNackResponder::acceptRetransmission(uint16_t sequenceNumber, size_t size) {
+	const int64_t budget = mBudget;
+	if (budget <= 0)
+		return true;
+
+	using namespace std::chrono;
+	const auto now = steady_clock::now();
+	const double rate = double(budget) / 8.; // bytes per second
+
+	std::lock_guard lock(mLimitMutex);
+	if (mRetransmitted.empty())
+		mRetransmitted.resize(2048);
+
+	auto &last = mRetransmitted[sequenceNumber % mRetransmitted.size()];
+	if (last.valid && last.sequenceNumber == sequenceNumber && now - last.time < 100ms)
+		return false;
+
+	// Token bucket holding at most 200 ms of the budget
+	if (mTokensTime != steady_clock::time_point())
+		mTokens += rate * duration<double>(now - mTokensTime).count();
+	else
+		mTokens = rate * 0.1;
+	mTokensTime = now;
+	mTokens = std::min(mTokens, rate * 0.2);
+	if (mTokens < double(size))
+		return false;
+
+	mTokens -= double(size);
+	last = {sequenceNumber, now, true};
+	return true;
+}
+
 void RtcpNackResponder::incoming(message_vector &messages, const message_callback &send) {
 	bool rtxEnabled;
 	{
@@ -104,6 +140,9 @@ void RtcpNackResponder::incoming(message_vector &messages, const message_callbac
 
 			for (auto sequenceNumber : missingSequenceNumbers) {
 				if (auto packet = mStorage->get(sequenceNumber)) {
+					if (!acceptRetransmission(sequenceNumber, packet->size()))
+						continue;
+
 					if (rtxEnabled) {
 						// RTX sender mode: wrap in RTX before sending
 						auto rtxPacket = wrapInRtx(packet);
